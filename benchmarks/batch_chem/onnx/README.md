@@ -138,6 +138,11 @@ The LSURF config and ONNX model files are optional for CTest benchmarks. If eith
 
 The `.json` files are Alquimia ONNX configs and the `.onnx` files are the ONNX Runtime graphs. The configs map `AlquimiaState` values into model tensors and map model outputs back into `AlquimiaState`.
 
+> **Interface test fixtures only — not chemistry surrogates.**
+> These models exist to prove that Alquimia's ONNX interface is interoperable: config mapping, tensor shapes and ranks, batch sizes, float64 I/O, and output routing. They are not accurate surrogates for PHREEQC sorption and must not be used in the MCP server, benchmarks, or any study whose numbers are meant to be trusted.
+>
+> For example, at H = `1e-5` and Zn = `1e-7` the `ex8_nn` models predict Zn(immobile) = `1.48e-7`, while PHREEQC gives `3.9e-10`. The predicted sorbed Zn is larger than the total Zn in the system, which is physically impossible. Errors like this are common at low Zn concentrations.
+
 ### EX8 Neural-Network (`ex8_nn_*`)
 
 Neural-network EX8 models for H/Zn [molarity] sorption.
@@ -157,7 +162,7 @@ Neural-network EX8 models for H/Zn [molarity] sorption.
 | `ex8_nn_dynamic_batch.json` | `ex8_nn_dynamic_batch.onnx` | Dynamic-batch version of the H/Zn total-mobile-immobile to total-immobile mapping. |
 
 Each config includes an `initial` condition with H = `9.999999999999999e-06` and Zn = `1e-7`.
-The inference results should be H(immobile) = `-1.230666e-04`, Zn(immobile) = `-1.479950e-07`.
+The inference results should be H(immobile) = `1.230666e-04`, Zn(immobile) = `1.479950e-07`.
 
 ### EX8 Random-Forest (`ex8_rf_*`)
 
