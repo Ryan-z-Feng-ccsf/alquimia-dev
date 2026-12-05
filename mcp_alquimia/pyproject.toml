@@ -1,0 +1,35 @@
+[project]
+name = "mcp-alquimia"
+version = "0.1.0"
+description = "Alquimia MCP server with a persistent native subprocess runtime"
+readme = "README.md"
+authors = [
+    { name = "Ryan-z-Feng-ccsf", email = "zfeng57@mail.ccsf.edu" }
+]
+requires-python = ">=3.10"
+dependencies = [
+    "mcp>=2.2.0,<3",
+    "anyio>=4.5",
+    "pydantic>=2.11",
+]
+
+[project.scripts]
+mcp-alquimia = "mcp_alquimia:main"
+
+[build-system]
+requires = ["uv_build>=0.12.3,<0.13.0"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests"]
+pythonpath = ["src", "scripts", "tests"]
+addopts = "-ra --strict-markers --import-mode=importlib"
+markers = [
+    "native: requires the precompiled engine process and installed Alquimia chemistry runtime",
+]
+
+[dependency-groups]
+test = [
+    "pytest>=8",
+]
