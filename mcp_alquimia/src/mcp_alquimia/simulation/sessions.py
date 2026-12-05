@@ -10,7 +10,7 @@ import threading
 from typing import Any
 import uuid
 
-from ..cases.catalog import list_cases as describe_cases, stage_case
+from ..cases.catalog import stage_case
 from ..cases.registry import get_case
 from ..requests.setup import SetupRequest
 from ..requests.time_config import TimeConfigRequest
@@ -27,18 +27,6 @@ _INITIALIZE_FAILURE_HINT = (
     "likely infeasible (e.g. inconsistent constraints, or values near the limits "
     "get_chemistry reports). Change the request rather than retrying it unchanged."
 )
-
-
-def list_cases(repository: str | Path) -> dict[str, Any]:
-    """Describe every registered case without starting an engine.
-
-    Args:
-        repository: Alquimia checkout supplying the benchmark inputs.
-
-    Returns:
-        The shared defaults, each engine's case names, and each case's description.
-    """
-    return describe_cases(repository)
 
 
 def write_json(path: Path, value: dict[str, Any]) -> None:
@@ -150,7 +138,6 @@ class SessionManager:
             try:
                 setup, warnings = stage_case(
                     self.repository,
-                    spec,
                     engine_input,
                     run_dir,
                     request

@@ -103,6 +103,7 @@ class SetupRequest(BaseModel):
     pressure: Pressure = 101325.0
     volume: Volume = 1.0
     saturation: Saturation = 1.0
+    # TODO: future extension (API)
     initial_condition: InitialCondition | None = None
     chemistry: ChemistryRequest | None = None
 

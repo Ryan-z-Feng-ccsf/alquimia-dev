@@ -24,6 +24,7 @@ class EngineInput:
 
     engine: str
     input_file: str
+    # TODO: future extension (API)
     conditions: tuple[str, ...] = ("initial",)
 
 

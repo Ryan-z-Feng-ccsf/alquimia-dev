@@ -2,12 +2,12 @@
 
 from mcp.server.mcpserver import MCPServer
 
-from ..cases.catalog import get_chemistry as describe_chemistry
+from ..cases.catalog import get_chemistry as describe_chemistry, list_cases as describe_cases
 from ..cases.registry import get_case
 from ..requests.setup import Engine, SetupRequest
 from ..requests.time_config import TimeConfigRequest
 from ..response.contract import shape_react, shape_setup
-from ..simulation.sessions import SessionManager, list_cases as describe_cases
+from ..simulation.sessions import SessionManager
 from .protocol import IDEMPOTENT, MUTATING, READ_ONLY, invoke
 
 
@@ -22,7 +22,7 @@ def register_simulation_tools(server: MCPServer, manager: SessionManager) -> Non
     @server.tool(structured_output=False, annotations=READ_ONLY)
     async def list_cases() -> str:
         """List each case's engines and description, and the default dt (s) and max_steps."""
-        return await invoke(describe_cases, manager.repository)
+        return await invoke(describe_cases)
 
     @server.tool(structured_output=False, annotations=READ_ONLY)
     async def get_chemistry(case: str, engine: Engine) -> str:

@@ -330,7 +330,8 @@ async def test_chemistry_is_listed_and_patched_into_the_session_input(manager):
         session = await call(client, "setup", case="calcite-short", engine="CrunchFlow",request={
             "chemistry": {"minerals": {"Calcite": {"volume_fraction": 0.1}}}})
         run_dir = manager.run_root / session["session_id"]
-        assert sorted(path.name for path in run_dir.glob("*.in")) == ["calcite-short-crunch.in"]
+        # Only the CrunchFlow benchmark directory is staged
+        assert not (run_dir / "calcite-short-pflotran.in").exists()
         assert "Calcite          0.1      bulk_surface_area 100.0" in (
             run_dir / "calcite-short-crunch.in").read_text()
         saved = json.loads((run_dir / "simulation_request.json").read_text())

@@ -31,7 +31,6 @@ class EngineCase:
         engine: Engine of the case to run.
         config: Original-driver cfg stem under benchmarks/batch_chem.
         max_steps: Expected default number of reaction steps.
-        input_path: Repository-relative input to stage without its companion asset.
         request: Settings the benchmark needs beyond the defaults.
     """
 
@@ -40,7 +39,6 @@ class EngineCase:
     engine: str
     config: str
     max_steps: int
-    input_path: str
     request: SetupRequest | None = None
 
     @property
@@ -67,13 +65,11 @@ class EngineCase:
 
 
 ENGINE_CASES = (
-    EngineCase("pflotran-calcite", "calcite-short", "PFloTran", "pflotran/calcite-short-pc-pflotran", 50,
-               "benchmarks/batch_chem/pflotran/calcite-short-pflotran.in"),
-    EngineCase("crunchflow-calcite", "calcite-short", "CrunchFlow", "crunchflow/calcite-short-cc-crunch", 50,
-               "benchmarks/batch_chem/crunchflow/calcite-short-crunch.in"),
+    EngineCase("pflotran-calcite", "calcite-short", "PFloTran", "pflotran/calcite-short-pc-pflotran", 50),
+    EngineCase("crunchflow-calcite", "calcite-short", "CrunchFlow", "crunchflow/calcite-short-cc-crunch", 50),
     # ex8-nn-batch1.cfg runs at porosity 0.25
     EngineCase("onnx-ex8", ONNX_EX8, "ONNX", "onnx/ex8-nn-batch1", 100,
-               "benchmarks/batch_chem/onnx/ex8_nn_batch1.json", SetupRequest(porosity=0.25)),
+               SetupRequest(porosity=0.25)),
 )
 
 

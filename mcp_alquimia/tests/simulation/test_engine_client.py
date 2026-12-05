@@ -32,20 +32,6 @@ def test_existing_run_directory_is_preserved(repository_root, engine_case, stage
     assert {path.name: path.read_bytes() for path in run_dir.iterdir()} == before
 
 
-def test_missing_companion_asset_does_not_stage(tmp_path, engine_case):
-    """Require the database/model before creating a partially staged run."""
-    source = tmp_path / "repository" / engine_case.input_path
-    source.parent.mkdir(parents=True)
-    # An input whose referenced database or model was not copied alongside it
-    source.write_text({"PFloTran": "DATABASE ./calcite.dat\n",
-                       "CrunchFlow": "database calcite.dbs\n",
-                       "ONNX": '{"model": "ex8_nn_batch1.onnx"}'}[engine_case.engine])
-    run_dir = tmp_path / "run"
-    with pytest.raises(FileNotFoundError):
-        engine_case.prepare(tmp_path / "repository", run_dir)
-    assert not run_dir.exists()
-
-
 @pytest.fixture
 def failing_engine_process_executable(tmp_path: Path, mode: str):
     """Create a controllable subprocess that acknowledges startup, then fails.

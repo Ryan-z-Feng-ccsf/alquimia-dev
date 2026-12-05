@@ -41,12 +41,12 @@ def prepare_case(
 
     Raises:
         ValueError: The case or engine is unknown, or the request does not fit the input.
-        FileNotFoundError: The input or a referenced file is missing.
+        FileNotFoundError: The input's directory is missing.
         FileExistsError: The destination already exists.
         OSError: Creating the directory or copying an asset fails.
     """
-    spec, engine_input = _resolve(case, engine)
-    setup, warnings = stage_case(repository, spec, engine_input, run_dir, request)
+    _, engine_input = _resolve(case, engine)
+    setup, warnings = stage_case(repository, engine_input, run_dir, request)
     for warning in warnings:
         print(f"warning: {warning}", file=sys.stderr)
     return setup

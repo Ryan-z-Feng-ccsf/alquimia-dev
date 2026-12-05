@@ -1,14 +1,14 @@
 """Verify database detection, listing, request overrides, and staging offline."""
 
 import json
+import re
 
 import pytest
 
 from pydantic import ValidationError
 
 from mcp_alquimia.cases.catalog import (
-    build_setup, get_chemistry, list_cases, missing_files, referenced_files,
-    stage_case)
+    build_setup, get_chemistry, absolute_input_path, list_cases, stage_case)
 from mcp_alquimia.cases.registry import CASES, CaseSpec, EngineInput, get_case
 from mcp_alquimia.requests.setup import SetupRequest
 from mcp_alquimia.requests.time_config import TimeConfigRequest
@@ -29,20 +29,25 @@ def write_inputs(repository, in_text=MINIMAL_INPUT):
     return directory
 
 
+# PFLOTRAN "DATABASE ./x.dat" and CrunchFlow "database x.dbs" / "kinetic_database x.dbsx";
+# whitespace after the keyword excludes "database_sweep".
+DATABASE_LINE = re.compile(r"^\s*(?:kinetic_)?database\s+['\"]?([^\s'\"]+)", re.IGNORECASE)
+
+
 def test_registered_cases_have_their_files(repository_root):
-    """Every registered input and the databases it references are in the repository."""
+    """Every registered input and the databases it names sit in its benchmark directory."""
     for spec in CASES.values():
         for engine_input in spec.inputs:
-            assert not missing_files(repository_root, engine_input), (spec.name, engine_input)
-    calcite = get_case("calcite-short")
-    pflotran, crunchflow = calcite.inputs
-    assert referenced_files(
-        repository_root / "benchmarks/batch_chem" / pflotran.input_file, "PFloTran") == (
-        "calcite.dat",)
-    general = get_case("general-reaction").inputs[1]
-    assert referenced_files(
-        repository_root / "benchmarks/batch_chem" / general.input_file, "CrunchFlow") == (
-        "general-reaction.dbs", "general-reaction.dbsx")
+            path = absolute_input_path(repository_root, engine_input)
+            assert path.is_file(), (spec.name, engine_input)
+            databases = [
+                match.group(1)
+                for line in path.read_text(errors="replace").splitlines()
+                if (match := DATABASE_LINE.match(line))
+            ]
+            assert databases, (spec.name, engine_input)
+            for name in databases:
+                assert (path.parent / name).is_file(), (spec.name, engine_input, name)
 
 
 def test_only_registered_names_resolve():
@@ -62,9 +67,9 @@ def test_engine_input_lookup():
         get_case("microbial").input_for("CrunchFlow")
 
 
-def test_listing_prints_defaults_once(repository_root):
+def test_listing_prints_defaults_once():
     """Time stepping appears once for all cases; physical defaults stay in setup's schema."""
-    listing = list_cases(repository_root)
+    listing = list_cases()
     assert listing["defaults"] == {"dt": 86400.0, "max_steps": 50}
     assert set(listing) == {"defaults", "cases"}
     assert set(listing["cases"]) == set(CASES)
@@ -77,32 +82,11 @@ def test_listing_prints_defaults_once(repository_root):
     assert listing["cases"]["calcite-co2"]["engines"] == ["CrunchFlow"]
 
 
-def test_database_is_read_from_the_input_file(tmp_path):
-    """Database lines are parsed from the input; database_sweep is not mistaken for one."""
-    directory = write_inputs(tmp_path)
-    assert referenced_files(directory / "case.in", "CrunchFlow") == ("x.dbs",)
-    pflotran = directory / "p.in"
-    pflotran.write_text("CHEMISTRY\n  DATABASE ./other.dat\n  # DATABASE ignored.dat\nEND\n")
-    assert referenced_files(pflotran, "PFloTran") == ("other.dat",)
-
-
-def test_missing_database_is_reported_and_blocks_staging(tmp_path):
-    """A referenced database that is absent makes the case unavailable."""
-    directory = write_inputs(tmp_path)
-    (directory / "x.dbs").unlink()
-    assert list_cases(tmp_path, {"case": CASE})["missing_files"] == {
-        "case": {"CrunchFlow": ["x.dbs"]}}
-    with pytest.raises(FileNotFoundError, match="x.dbs"):
-        stage_case(tmp_path, CASE, CASE.inputs[0], tmp_path / "runs")
-    assert not (tmp_path / "runs").exists()
-
-
 def test_stage_case_copies_input_and_databases(tmp_path):
     """Staging copies the input plus what it references and returns native arguments."""
     write_inputs(tmp_path)
     setup, warnings = stage_case(
         tmp_path,
-        CASE,
         CASE.inputs[0],
         tmp_path / "runs",
         SetupRequest(pressure=2e5)
@@ -118,7 +102,6 @@ def test_atypical_physical_settings_warn_and_impossible_ones_are_rejected(tmp_pa
     write_inputs(tmp_path)
     _, warnings = stage_case(
         tmp_path,
-        CASE,
         CASE.inputs[0],
         tmp_path / "runs",
         SetupRequest(temperature=150.0, density=1200.0)
@@ -131,13 +114,6 @@ def test_atypical_physical_settings_warn_and_impossible_ones_are_rejected(tmp_pa
     assert SetupRequest(temperature=300.0).physical_warnings()
 
 
-def test_reference_escaping_the_input_directory_is_rejected(tmp_path):
-    """An input cannot make staging read outside its own directory."""
-    write_inputs(tmp_path, in_text="database ../../../etc/passwd\n")
-    with pytest.raises(ValueError, match="relative to the input directory"):
-        stage_case(tmp_path, CASE, CASE.inputs[0], tmp_path / "runs")
-
-
 def test_staged_chemistry_is_patched_and_benchmark_untouched(repository_root, tmp_path):
     """Chemistry changes land in the staged copy only, in each engine's own units."""
     spec = get_case("calcite-short")
@@ -147,7 +123,6 @@ def test_staged_chemistry_is_patched_and_benchmark_untouched(repository_root, tm
     for engine_input in spec.inputs:
         stage_case(
             repository_root,
-            spec,
             engine_input,
             tmp_path / engine_input.engine,
             request
