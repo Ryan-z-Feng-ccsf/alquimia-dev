@@ -1,10 +1,13 @@
-"""Serve the supported Alquimia benchmarks as stateful MCP tools over stdio."""
+"""Serve the supported Alquimia benchmarks as stateful MCP tools over stdio or HTTP."""
 
 import argparse
+import sys
+from asyncio import CancelledError
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 import anyio
+import uvicorn
 from mcp.server.mcpserver import MCPServer
 
 from ..manuals.search import ManualIndex
@@ -42,7 +45,7 @@ def create_server(manager: SessionManager, manual_index: Path | None = None) -> 
             REPOSITORY/build/mcp_alquimia/manual_index.sqlite).
 
     Returns:
-        A stdio-ready server; no engines start until the setup tool is called.
+        A transport-agnostic server; no engines start until the setup tool is called.
     """
     manuals = ManualIndex(
         manual_index or manager.repository / "build/mcp_alquimia/manual_index.sqlite"
@@ -69,8 +72,39 @@ def create_server(manager: SessionManager, manual_index: Path | None = None) -> 
     return server
 
 
+_LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
+
+
+async def serve(server: MCPServer, transport: str, host: str, port: int) -> None:
+    """Serve one MCP server over stdio or streamable HTTP.
+
+    Args:
+        server: Server from create_server.
+        transport: "stdio" or "http".
+        host: HTTP bind address.
+        port: HTTP port; the endpoint is http://HOST:PORT/mcp.
+    """
+    if transport == "stdio":
+        await server.run_stdio_async()
+        return
+
+    if host not in _LOOPBACK_HOSTS:
+        print(
+            f"warning: the MCP HTTP endpoint on {host}:{port} has no authentication",
+            file=sys.stderr
+        )
+    http_server = uvicorn.Server(
+        uvicorn.Config(
+            server.streamable_http_app(host=host),
+            host=host,
+            port=port,
+        )
+    )
+    await http_server.serve()
+
+
 def main() -> None:
-    """Run the local stdio MCP server using an explicitly precompiled runtime."""
+    """Run the local MCP server using an explicitly precompiled runtime."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--repository",
@@ -103,6 +137,23 @@ def main() -> None:
         default=4,
         help="Maximum simultaneously open sessions, each with one engine process"
     )
+    parser.add_argument(
+        "--transport",
+        choices=("stdio", "http"),
+        default="stdio",
+        help="stdio for local clients, or http (streamable HTTP at /mcp) for demos"
+    )
+    parser.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="HTTP bind address (the endpoint has no authentication)"
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=8000,
+        help="HTTP port"
+    )
     args = parser.parse_args()
     try:
         repository = (args.repository or find_repository(Path(__file__), Path.cwd())).resolve()
@@ -118,7 +169,12 @@ def main() -> None:
         )
     except ValueError as error:
         parser.error(str(error))
-    create_server(manager, args.manual_index).run(transport="stdio")
+    server = create_server(manager, args.manual_index)
+    try:
+        anyio.run(serve, server, args.transport, args.host, args.port)
+    except (KeyboardInterrupt, CancelledError):
+        # uvicorn re-raises SIGINT after its graceful shutdown; sessions are closed by then.
+        pass
 
 
 if __name__ == "__main__":
