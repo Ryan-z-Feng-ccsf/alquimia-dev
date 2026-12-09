@@ -103,35 +103,73 @@ name defined in the input file (for example `initial`). PFLOTRAN then fails whil
 
 ## Results that look wrong
 
-### PFLOTRAN: a species that starts at zero stays at zero
+### PFLOTRAN: a total at or below 1e-40 never changes (clamp floor)
 
-PFLOTRAN raises any component total at or below 1e-40 to 1e-40 for the solve, then restores
-the initial value at the end of every step (`reaction.F90:3616-3629, 3725-3734`). A reaction
-product initialized at 0 stays exactly 0, so the reaction appears not to happen. Workaround:
-initialize products at a small positive value such as 1e-20 in the input constraint.
+PFLOTRAN raises any aqueous component total at or below 1e-40, negative ones included, to
+1e-40 for the solve, then restores the initial value at the end of every step
+(`reaction.F90:3616-3629, 3725-3734`). Such a total never changes:
 
-### pH is -100
+- A reaction product initialized at 0 stays exactly 0, so the reaction appears not to happen.
+- A negative total stays at its initial value. A negative H+ total is valid chemistry (alkaline
+  water, because OH- and CO3-- count as negative H+), and CrunchFlow updates it, but PFLOTRAN
+  freezes it. Verified on calcite-short: over 5 steps of 1 s or of 1 day, PFLOTRAN's
+  H+ total stays at exactly -1.000000019880454e-05 while Ca++ rises from 1.0e-5 to 9.1e-5, so
+  its pH and carbonate results are unreliable. CrunchFlow's H+ total falls from -1.00000e-5 to
+  -1.00010e-5 over the 1 s steps.
+
+On PFLOTRAN the MCP returns a warning naming each such `aqueous_total` entry. The warning is
+about the freeze, not the sign. Workaround: initialize products at a small positive value such
+as 1e-20 in the input constraint. For a negative H+ total there is no input workaround on
+PFLOTRAN; use CrunchFlow.
+
+### pH is null
 
 Engines: PFLOTRAN (IF-P:660-664) and CrunchFlow (IF-C:1006-1011) report pH = -100 when H+ is
-not a primary species, and the MCP response still includes it. Treat pH below -50 as not
-available. ONNX reports no pH, so its responses omit the field.
+not a primary species (for example ion-exchange-valocchi and general-reaction). The MCP
+returns `"pH": null` with the reason in `state.unavailable.pH`; it is not available, not an
+extreme pH. ONNX reports no pH and is returned the same way.
 
-### Results contain only totals, at the end of each react call
+### A state field is null
+
+Alquimia allocates its auxiliary output zero-filled, so a field an engine never fills reads as
+0, the same as a computed 0. The MCP returns such a field as `null` and gives the reason in
+`state.unavailable`; a null is not available, never 0. A field the engine does fill is always
+returned, 0 included. `engine_functionality.md` lists which fields each engine provides.
+
+### What the state contains, at the end of each react call
 
 `react` returns `time` (seconds since setup), `total_steps` and a state with `pH`,
-`temperature`, `porosity`, `aqueous_total`, `immobile_total` and `mineral_volume_fraction`,
-keyed by primary species or mineral name (`helpers.c:250-274`). Not returned: free-ion concentrations, activity coefficients,
-saturation indices, mineral reaction rates, secondary species, surface sites and CEC. Only
-the final state of each `react` call is kept. Workaround: for a time series, call `react`
-repeatedly with a small `max_steps`.
+`temperature`, `porosity`, `aqueous_total`, `immobile_total`, `mineral_volume_fraction`,
+`mineral_saturation_index`, `mineral_rate` and `gas_partial_pressure`, keyed by primary
+species, mineral or gas name. `get_speciation` returns the free-ion concentration and activity
+coefficient of each primary species in the latest state. Not returned: secondary species
+(Alquimia does not name them), surface sites and CEC. Only the final state of each `react`
+call is kept. Workaround: for a time series, call `react` repeatedly with a small `max_steps`.
+
+### Warnings about an unreliable state
+
+`setup` and `react` return `warnings` when the state contains a value that cannot be trusted:
+a PFLOTRAN total frozen at or below 1e-40 (see above), an activity coefficient at or below 0
+or no free ion for a species with a positive total, or a dissolution rate for a mineral that is
+absent and undersaturated. It also warns about a negative value that is impossible: an
+`immobile_total`, `mineral_volume_fraction`, `gas_partial_pressure` or free-ion concentration,
+or an `aqueous_total` of any component except H+, OH-, e-, O2(aq) and H2(aq). Those components
+appear with negative coefficients in database reactions, so their totals can be negative in
+valid chemistry. Mineral rates and saturation indices are signed by definition. Report the
+warning rather than the value.
 
 ### Engine-side output limitations
 
-- PFLOTRAN: aqueous kinetic rates are not reported (IF-P:666-671); gases are not supported
-  (`num_gases = 0`, IF-P:1088); only one ion exchange site is supported, more fails at setup
-  (IF-P:247-255).
-- CrunchFlow: the mineral saturation index is log10 for the first rate pathway only
-  (IF-C:1029) and is -500 for monod or irreversible minerals (`reactionTope.F90:341-343`).
+- PFLOTRAN: aqueous kinetic rates are not reported (IF-P:666-671), so `aqueous_kinetic_rate`
+  is null; gases are not supported (`num_gases = 0`, IF-P:1088), so `gas_partial_pressure` is
+  absent; only one ion exchange site is supported, more fails at setup (IF-P:247-255). The
+  saturation index is reported as Q/K, not log10 (IF-P:680-686); the MCP converts it to
+  log10(Q/K), and a Q/K of 0 becomes null.
+- CrunchFlow: aqueous kinetic rates are not reported (`aqueous_kinetic_rate` is null). The
+  mineral saturation index is log10 for the first rate pathway only (IF-C:1029) and is -500 for
+  monod or irreversible minerals (`reactionTope.F90:341-343`); the MCP returns that -500 as
+  null. Activity coefficients are reported as ln(gamma) (IF-C:1041-1045); the MCP converts
+  them to gamma.
 
 ### CrunchFlow time units
 

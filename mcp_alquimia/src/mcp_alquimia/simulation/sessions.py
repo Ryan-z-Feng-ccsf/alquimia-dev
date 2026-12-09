@@ -212,8 +212,8 @@ class SessionManager:
                 current values (initially the defaults).
 
         Returns:
-            state (raw engine snapshot after the call), metadata, and the dt
-            (seconds) and max_steps the engine ran.
+            state (raw engine snapshot after the call), metadata, engine, and the
+            dt (seconds) and max_steps the engine ran.
         """
         time_config = time_config or TimeConfigRequest()
         with self._lock:
@@ -237,7 +237,35 @@ class SessionManager:
                 self._sessions.pop(session_id)
                 self._record_failure(session.run_dir, "react", error, session.process)
                 raise
-            return {"state": result, "metadata": session.metadata, **parameters}
+            return {
+                "state": result,
+                "metadata": session.metadata,
+                "engine": session.engine,
+                **parameters,
+            }
+
+    def latest_state(self, session_id: str) -> dict[str, Any]:
+        """The session's most recent raw snapshot, without an engine request.
+
+        Args:
+            session_id: ID returned by setup.
+
+        Returns:
+            state (raw engine snapshot after setup or the last react), metadata and
+            engine.
+
+        Raises:
+            ValueError: The session is unknown or closed.
+        """
+        with self._lock:
+            session = self._sessions.get(session_id)
+            if session is None:
+                raise ValueError("Unknown or closed session_id; call setup for a new session")
+            return {
+                "state": session.history[-1],
+                "metadata": session.metadata,
+                "engine": session.engine,
+            }
 
     def close(self, session_id: str) -> dict[str, Any]:
         """Reap one process and finalize artifacts; repeated close is harmless.

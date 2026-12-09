@@ -6,7 +6,7 @@ from ..cases.catalog import get_chemistry as describe_chemistry, list_cases as d
 from ..cases.registry import get_case
 from ..requests.setup import Engine, SetupRequest
 from ..requests.time_config import TimeConfigRequest
-from ..response.contract import shape_react, shape_setup
+from ..response.contract import shape_react, shape_setup, shape_speciation
 from ..simulation.sessions import SessionManager
 from .protocol import IDEMPOTENT, MUTATING, READ_ONLY, invoke
 
@@ -51,9 +51,12 @@ def register_simulation_tools(server: MCPServer, manager: SessionManager) -> Non
     ) -> str:
         """Create a session running one case on one engine and apply its initial condition.
         Returns session_id, the settings in effect, time_config (dt, max_steps), the units
-        of all responses, the initial state, and warnings if a value is atypical or ignored.
-        A false temperature_dependent, pressure_dependent or porosity_update in state means
-        the engine ignores that setting; true flags are omitted.
+        of all responses, the initial state, and warnings if a value is atypical or ignored
+        or the state is unreliable. State holds totals, pH, mineral saturation index and
+        rate, and gas partial pressures. A null field is not available; state.unavailable
+        gives the reason, so never report it as 0. A false temperature_dependent,
+        pressure_dependent or porosity_update in state means the engine ignores that
+        setting; true flags are omitted.
         Values outside get_chemistry's limits are rejected before an engine starts. To compare engines, create one session per engine with the same
         request.
 
@@ -75,9 +78,11 @@ def register_simulation_tools(server: MCPServer, manager: SessionManager) -> Non
         time_config: TimeConfigRequest | None = None
     ) -> str:
         """Run max_steps reaction steps of dt seconds, continuing from the previous state.
-        Returns time (cumulative), steps (this call), total_steps, dt and state. A false
-        temperature_dependent, pressure_dependent or porosity_update in state means the
-        engine ignores that setting. A failed call ends the session; create a new one.
+        Returns time (cumulative), steps (this call), total_steps, dt, state (as in setup;
+        a null field is not available and state.unavailable says why), and warnings when
+        the state is unreliable. A false temperature_dependent, pressure_dependent or
+        porosity_update in state means the engine ignores that setting. A failed call ends
+        the session; create a new one.
 
         The engine runs all steps in one request.
 
@@ -87,6 +92,18 @@ def register_simulation_tools(server: MCPServer, manager: SessionManager) -> Non
                 react calls.
         """
         return await invoke(manager.react, session_id, time_config, shape=shape_react)
+
+    @server.tool(structured_output=False, annotations=READ_ONLY)
+    async def get_speciation(session_id: str) -> str:
+        """Show the free (uncomplexed) concentration and activity coefficient of each
+        primary species in the session's latest state, after setup or the last react.
+        Use it when free ions matter (speciation, bioavailability, sorption); totals are
+        in react's state. Units are in setup's units. Runs no reaction step.
+
+        Args:
+            session_id: ID returned by setup.
+        """
+        return await invoke(manager.latest_state, session_id, shape=shape_speciation)
 
     @server.tool(structured_output=False, annotations=IDEMPOTENT)
     async def close(session_id: str) -> str:

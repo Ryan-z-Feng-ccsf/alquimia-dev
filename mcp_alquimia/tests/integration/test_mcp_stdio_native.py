@@ -51,7 +51,7 @@ async def test_stdio_native_lifecycle(repository_root, engine_process_executable
     parameters = server_parameters(repository_root, engine_process_executable, tmp_path)
     arguments = {"case": "calcite-short", "engine": engine}
     async with Client(parameters, read_timeout_seconds=30) as client:
-        assert len((await client.list_tools()).tools) == 7
+        assert len((await client.list_tools()).tools) == 8
         setup = payload(await client.call_tool("setup", arguments))
         session_id = setup["session_id"]
         # setup applies the initial condition and returns its state
@@ -149,3 +149,98 @@ async def test_stdio_native_chemistry_compared_across_sessions(
         # Known issue when initialized in CrunchFlow (Just like the temperature issue)
         assert initial[engine, False] == pytest.approx(1e-5, rel=1e-2)
         assert initial[engine, True] == pytest.approx(1e-3, rel=2e-4), engine
+
+
+async def test_stdio_native_auxiliary_output_follows_the_null_rule(
+    repository_root, engine_process_executable, tmp_path
+):
+    """Both engines agree on saturation index and mineral rate once converted to
+    common scales; unavailable fields are null with a reason, never 0."""
+    parameters = server_parameters(repository_root, engine_process_executable, tmp_path)
+    states, speciation = {}, {}
+    async with Client(parameters, read_timeout_seconds=30) as client:
+        for engine in ("PFloTran", "CrunchFlow"):
+            setup = payload(await client.call_tool(
+                "setup", {"case": "calcite-vf", "engine": engine}
+                )
+            )
+            session_id = setup["session_id"]
+            reacted = payload(await client.call_tool(
+                "react", {"session_id": session_id, "time_config": {"max_steps": 1}}
+                )
+            )
+            states[engine] = reacted["state"]
+            speciation[engine] = payload(await client.call_tool(
+                "get_speciation", {"session_id": session_id}
+                )
+            )
+            await client.call_tool("close", {"session_id": session_id})
+        exchange = payload(await client.call_tool(
+            "setup", {"case": "ion-exchange-valocchi", "engine": "PFloTran"}
+            )
+        )
+        await client.call_tool("close", {"session_id": exchange["session_id"]})
+        kinetic = payload(await client.call_tool(
+            "setup", {"case": "general-reaction", "engine": "PFloTran"}
+            )
+        )
+        await client.call_tool("close", {"session_id": kinetic["session_id"]})
+        gas = payload(await client.call_tool(
+            "setup", {"case": "calcite-co2", "engine": "CrunchFlow"}
+            )
+        )
+        await client.call_tool("close", {"session_id": gas["session_id"]})
+
+    pflotran, crunchflow = states["PFloTran"], states["CrunchFlow"]
+    # Undersaturated calcite dissolving: log10(Q/K) about -6.4, rate about -1e-7 mol/s/m^3
+    for state in (pflotran, crunchflow):
+        assert state["mineral_saturation_index"]["Calcite"] == pytest.approx(-6.41, abs=0.05)
+        assert state["mineral_rate"]["Calcite"] == pytest.approx(-1e-7, rel=1e-3)
+        assert "unavailable" not in state
+    gamma = {engine: speciation[engine]["activity_coefficient"]["H+"] for engine in speciation}
+    assert gamma["PFloTran"] == pytest.approx(gamma["CrunchFlow"], rel=1e-3)
+    assert set(speciation["CrunchFlow"]["free_ion_concentration"]) == {"H+", "HCO3-", "Ca++"}
+    # No H+: pH is null with a reason
+    assert exchange["state"]["pH"] is None
+    assert "pH" in exchange["state"]["unavailable"]
+    # PFLOTRAN names its aqueous kinetics but does not fill their rates
+    assert kinetic["state"]["aqueous_kinetic_rate"] is None
+    assert "aqueous_kinetic_rate" in kinetic["state"]["unavailable"]
+    # CrunchFlow fills gas partial pressures
+    assert set(gas["state"]["gas_partial_pressure"]) == {"CO2(g)"}
+
+
+async def test_stdio_native_pflotran_freezes_a_negative_h_total(
+    repository_root, engine_process_executable, tmp_path
+):
+    """calcite-short's H+ total is negative, which is valid chemistry. CrunchFlow updates
+    it as calcite dissolves; PFLOTRAN restores it every step and the response warns."""
+    parameters = server_parameters(repository_root, engine_process_executable, tmp_path)
+    totals, warnings = {}, {}
+    async with Client(parameters, read_timeout_seconds=30) as client:
+        for engine in ("PFloTran", "CrunchFlow"):
+            setup = payload(await client.call_tool(
+                "setup", {"case": "calcite-short", "engine": engine}
+                )
+            )
+            session_id = setup["session_id"]
+            totals[engine], warnings[engine] = [], []
+            for _ in range(3):
+                reacted = payload(await client.call_tool(
+                    "react", {
+                            "session_id": session_id,
+                            "time_config": {"dt": 1.0, "max_steps": 1}
+                        }
+                    )
+                )
+                totals[engine].append(reacted["state"]["aqueous_total"])
+                warnings[engine] += reacted.get("warnings", [])
+            await client.call_tool("close", {"session_id": session_id})
+    pflotran, crunchflow = totals["PFloTran"], totals["CrunchFlow"]
+    assert all(row["H+"] < 0 for row in pflotran + crunchflow)
+    assert len({row["H+"] for row in pflotran}) == 1
+    assert pflotran[-1]["Ca++"] > pflotran[0]["Ca++"]
+    assert crunchflow[-1]["H+"] != crunchflow[0]["H+"]
+    assert len(warnings["PFloTran"]) == 3
+    assert all("does not update aqueous_total.H+" in text for text in warnings["PFloTran"])
+    assert warnings["CrunchFlow"] == []

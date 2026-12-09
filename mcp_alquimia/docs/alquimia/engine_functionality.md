@@ -45,6 +45,28 @@ reports false: the CrunchFlow inputs set `fix_porosity`, and no PFLOTRAN input e
 update. The MCP holds `porosity` at the setup value after initialization and after every step,
 so the reported porosity is always the setup value. Mineral volume fractions still change.
 
+## Auxiliary output: which fields each engine provides
+
+Besides totals, the API's `AlquimiaAuxiliaryOutputData` carries mineral saturation indices and
+rates, gas partial pressures, aqueous kinetic rates, and free-ion concentrations and activity
+coefficients. Its vectors are allocated zero-filled, so a field an engine never fills reads as
+0. The MCP therefore returns a field the engine does not provide as `null` with the reason in
+`state.unavailable`, and always returns a field it does provide, 0 included.
+
+| Field | PFLOTRAN | CrunchFlow | ONNX |
+|---|---|---|---|
+| `pH` | yes, null without H+ | yes, null without H+ | null |
+| `mineral_saturation_index` (log10(Q/K)) | yes (converted from Q/K) | yes (null for monod or irreversible minerals) | null |
+| `mineral_rate` (mol/s/m^3 bulk) | yes | yes | null |
+| `gas_partial_pressure` (bar) | no gases declared, field absent | yes | null |
+| `aqueous_kinetic_rate` | null | null | null |
+| `free_ion_concentration` (mol/kg water, `get_speciation`) | yes, immobile species left out | yes | null |
+| `activity_coefficient` (`get_speciation`) | yes, immobile species left out | yes (converted from ln) | null |
+
+The two engines agree once converted: calcite-vf after one day gives a calcite saturation index
+of -6.41 and a rate of -1e-7 mol/s/m^3 bulk on both. A negative rate is
+dissolution, a positive one precipitation.
+
 ## Hands-off mode: rate constants, Kd, CEC and site densities come from the input
 
 The MCP sets up every engine in Alquimia's hands-off mode: the engine takes mineral and aqueous

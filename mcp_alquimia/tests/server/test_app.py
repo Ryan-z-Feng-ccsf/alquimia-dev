@@ -39,6 +39,7 @@ async def test_discovery_and_missing_runtime(repository_root, tmp_path):
             "get_chemistry",
             "setup",
             "react",
+            "get_speciation",
             "close",
             "search_docs",
             "read_doc"
@@ -70,7 +71,13 @@ async def test_sessions_lifecycle_isolation_and_disconnect(manager):
         )
         assert limited.is_error and "Session limit" in limited.content[0].text
         # setup applies the initial condition and returns its state
-        assert first["state"] == {"aqueous_total": {"H": 1.0}}
+        assert first["state"] == {"pH": 7.0, "aqueous_total": {"H": 1.0}}
+        # get_speciation reads the latest state without an engine request
+        assert await call(client, "get_speciation", session_id=a) == {
+            "time": 0,
+            "free_ion_concentration": {"H": 0.5},
+            "activity_coefficient": {"H": 0.9},
+        }
         assert set(first["time_config"]) == {"dt", "max_steps"}
         assert "time" not in first
         # Simultaneous MCP calls must not interleave writes to the same process.
@@ -443,7 +450,7 @@ async def test_time_config_overrides_dt_and_max_steps(manager):
             "steps": defaults_time_config["max_steps"],
             "total_steps": defaults_time_config["max_steps"],
             "dt": defaults_time_config["dt"],
-            "state": {"aqueous_total": {"H": 1.0}},
+            "state": {"pH": 7.0, "aqueous_total": {"H": 1.0}},
         }
         reacted = await call(client, "react", session_id=session_id,
                              time_config={"dt": 7.5, "max_steps": 3})

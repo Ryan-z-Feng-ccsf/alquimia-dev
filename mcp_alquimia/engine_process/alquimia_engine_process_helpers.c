@@ -243,7 +243,12 @@ static bool AlquimiaVectorDoubleToJson(cJSON* result, const char* key,
  * @return A cJSON object wrapped in Success() containing the snapshot, or an Error() payload on failure.
  *
  * Serializes core thermodynamic variables (temperature, porosity), geochemical properties (pH), 
- * and concentration vectors (mobile/immobile species, mineral fractions). Performs strict numerical 
+ * and concentration vectors (mobile/immobile species, mineral fractions). Except for ONNX, which
+ * fills no auxiliary output, it also passes on the engine's auxiliary output as reported: mineral
+ * saturation indices and reaction rates, gas partial pressures, aqueous kinetic rates, and primary
+ * free-ion concentrations and activity coefficients. Fields an engine never fills stay zero from
+ * allocation; the MCP server, not this process, knows which those are. Secondary species are not
+ * sent because Alquimia does not name them. Performs strict numerical 
  * validation across all exported data; if any NaN or Infinity values are encountered, it safely 
  * aborts serialization, permanently flags the session as failed, and returns an error.
  */
@@ -256,7 +261,16 @@ static cJSON* Snapshot(SimulationEngineSession* simulation_session, const char* 
       !isfinite(state->temperature) ||
       !AlquimiaVectorDoubleToJson(result, "total_mobile", &state->total_mobile) ||
       !AlquimiaVectorDoubleToJson(result, "total_immobile", &state->total_immobile) ||
-      !AlquimiaVectorDoubleToJson(result, "mineral_volume_fraction", &state->mineral_volume_fraction))
+      !AlquimiaVectorDoubleToJson(result, "mineral_volume_fraction", &state->mineral_volume_fraction) ||
+      (!simulation_session->is_onnx &&
+       (!AlquimiaVectorDoubleToJson(result, "aqueous_kinetic_rate", &output->aqueous_kinetic_rate) ||
+        !AlquimiaVectorDoubleToJson(result, "mineral_saturation_index", &output->mineral_saturation_index) ||
+        !AlquimiaVectorDoubleToJson(result, "mineral_reaction_rate", &output->mineral_reaction_rate) ||
+        !AlquimiaVectorDoubleToJson(result, "gas_partial_pressure", &output->gas_partial_pressure) ||
+        !AlquimiaVectorDoubleToJson(result, "primary_free_ion_concentration",
+                                    &output->primary_free_ion_concentration) ||
+        !AlquimiaVectorDoubleToJson(result, "primary_activity_coeff",
+                                    &output->primary_activity_coeff))))
   {
     cJSON_Delete(result);
     simulation_session->failed = true;
@@ -282,7 +296,8 @@ static cJSON* Snapshot(SimulationEngineSession* simulation_session, const char* 
  * Extracts and validates boundary constraints for physical properties (temperature, pressure, porosity, etc.).
  * Verifies read permissions for the chemistry input file before bootstrapping the underlying Alquimia 
  * interface. Upon successful engine initialization, allocates internal data structures and returns 
- * problem metadata: primary species and mineral names, the order of snapshot vectors, and the
+ * problem metadata: primary species, mineral, gas and aqueous kinetic names, which give the
+ * order of the snapshot vectors, and the
  * engine's temperature_dependent, pressure_dependent and porosity_update functionality flags.
  */
 static cJSON* Setup(SimulationEngineSession* simulation_session, const cJSON* request) 
@@ -367,6 +382,12 @@ static cJSON* Setup(SimulationEngineSession* simulation_session, const cJSON* re
   cJSON_AddItemToObject(result, "minerals", meta->mineral_names.size ?
       cJSON_CreateStringArray((const char* const*)meta->mineral_names.data,
                               meta->mineral_names.size) : cJSON_CreateArray());
+  cJSON_AddItemToObject(result, "gases", meta->gas_names.size ?
+      cJSON_CreateStringArray((const char* const*)meta->gas_names.data,
+                              meta->gas_names.size) : cJSON_CreateArray());
+  cJSON_AddItemToObject(result, "aqueous_kinetics", meta->aqueous_kinetic_names.size ?
+      cJSON_CreateStringArray((const char* const*)meta->aqueous_kinetic_names.data,
+                              meta->aqueous_kinetic_names.size) : cJSON_CreateArray());
   // Settings the engine declares it responds to; fixed after Setup
   AlquimiaEngineFunctionality* functionality = &simulation_session->data.functionality;
   cJSON* functionality_object = cJSON_AddObjectToObject(result, "functionality");

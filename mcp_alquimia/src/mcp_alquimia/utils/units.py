@@ -43,6 +43,12 @@ RESPONSE_UNITS = {
     "aqueous_total": MOLARITY,
     "immobile_total": "mol/m^3 bulk",
     "mineral_volume_fraction": MINERAL_VOLUME_FRACTION,
+    "mineral_saturation_index": "log10(Q/K); negative undersaturated, positive supersaturated",
+    "mineral_rate": "mol/s/m^3 bulk; negative dissolution, positive precipitation",
+    "gas_partial_pressure": "bar",
+    # get_speciation only
+    "free_ion_concentration": "mol/kg water",
+    "activity_coefficient": "dimensionless",
 }
 
 

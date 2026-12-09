@@ -84,7 +84,7 @@ async def test_http_sessions_outlive_clients_and_close_with_server(
             group.start_soon(serve, create_server(manager), "http", "127.0.0.1", port)
             await wait_for_port(port)
             async with Client(url) as first:
-                assert len((await first.list_tools()).tools) == 7
+                assert len((await first.list_tools()).tools) == 8
                 session_id = (await call(first, "setup", **FAKE_SETUP))["session_id"]
             async with Client(url) as second:
                 stepped = await call(

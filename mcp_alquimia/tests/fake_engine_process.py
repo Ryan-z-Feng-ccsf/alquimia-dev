@@ -26,13 +26,21 @@ class FakeEngineProcess:
         if self.fail_operation == operation:
             raise EngineProcessError(f"{operation} failed; log: {self.run_dir}/engine_output.log")
         if operation == "setup":
-            return {"primary_species": ["H"], "minerals": []}
+            return {"primary_species": ["H"], "minerals": [], "gases": [],
+                    "aqueous_kinetics": []}
         if operation == "react":
             previous = self.time
             time.sleep(0.01)
             self.time = previous + parameters["dt"] * parameters["max_steps"]
             self.steps += parameters["max_steps"]
-        return {"time": self.time, "total_steps": self.steps, "total_mobile": [1.0]}
+        return {
+            "time": self.time,
+            "total_steps": self.steps,
+            "total_mobile": [1.0],
+            "pH": 7.0,
+            "primary_free_ion_concentration": [0.5],
+            "primary_activity_coeff": [0.9],
+        }
 
     def close(self):
         """Record that this process was reaped."""

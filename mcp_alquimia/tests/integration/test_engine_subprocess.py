@@ -31,13 +31,17 @@ def test_matches_original_driver(
     history = result["history"]
     assert len(history) == engine_case.max_steps + 1
     assert result["final"] == history[-1]
-    assert set(result["metadata"]) == {"primary_species", "minerals", "functionality"}
+    assert set(result["metadata"]) == {
+        "primary_species", "minerals", "gases", "aqueous_kinetics", "functionality"
+    }
     # Compare original driver with the subprocess results
     assert_history_matches_driver(result, baseline)
 
     if engine_case.name == "onnx-ex8":
         assert result["metadata"]["minerals"] == []
         assert all(row["pH"] is None for row in history)
+        # ONNX fills no auxiliary output, so the engine process sends none
+        assert "mineral_saturation_index" not in history[-1]
         assert history[0]["total_mobile"] == pytest.approx([1e-5, 1e-7])
         assert history[0]["total_immobile"] == [0, 0]
         assert history[-1]["total_immobile"] != history[0]["total_immobile"]
@@ -52,6 +56,12 @@ def test_matches_original_driver(
             assert history[-1]["total_immobile"] == []
             assert history[-1]["total_mobile"][0] < 0  # Valid H+ total.
             assert history[0]["pH"] != history[-1]["pH"]
+        # Auxiliary output is sized by the problem metadata
+        final = history[-1]
+        assert len(final["mineral_saturation_index"]) == len(result["metadata"]["minerals"])
+        assert len(final["primary_free_ion_concentration"]) == len(
+            result["metadata"]["primary_species"]
+        )
     assert json.loads((run_dir / "simulation_results.json").read_text()) == result
 
 
