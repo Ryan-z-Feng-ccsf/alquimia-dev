@@ -3,7 +3,7 @@
 from mcp.server.mcpserver import MCPServer
 
 from ..manuals.search import ManualIndex, SearchCollection, SearchLimit, SearchQuery
-from .protocol import READ_ONLY, invoke
+from .protocol import SANDBOXED, invoke
 
 
 def register_manual_tools(server: MCPServer, manuals: ManualIndex) -> None:
@@ -14,7 +14,7 @@ def register_manual_tools(server: MCPServer, manuals: ManualIndex) -> None:
         manuals: Index both tools read; a missing index is reported per call.
     """
 
-    @server.tool(structured_output=False, annotations=READ_ONLY)
+    @server.tool(structured_output=False, annotations=SANDBOXED)
     async def search_docs(
         query: SearchQuery,
         collection: SearchCollection = None,
@@ -32,7 +32,7 @@ def register_manual_tools(server: MCPServer, manuals: ManualIndex) -> None:
         """
         return await invoke(manuals.search, query, collection, limit)
 
-    @server.tool(structured_output=False, annotations=READ_ONLY)
+    @server.tool(structured_output=False, annotations=SANDBOXED)
     async def read_doc(doc_id: str) -> str:
         """Return the full text of one manual section.
 

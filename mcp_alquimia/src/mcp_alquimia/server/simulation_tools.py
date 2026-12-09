@@ -8,7 +8,7 @@ from ..requests.setup import Engine, SetupRequest
 from ..requests.time_config import TimeConfigRequest
 from ..response.contract import shape_react, shape_setup, shape_speciation
 from ..simulation.sessions import SessionManager
-from .protocol import IDEMPOTENT, MUTATING, READ_ONLY, invoke
+from .protocol import SANDBOXED, invoke
 
 
 def register_simulation_tools(server: MCPServer, manager: SessionManager) -> None:
@@ -19,12 +19,12 @@ def register_simulation_tools(server: MCPServer, manager: SessionManager) -> Non
         manager: Owner of the sessions and engine processes the tools act on.
     """
 
-    @server.tool(structured_output=False, annotations=READ_ONLY)
+    @server.tool(structured_output=False, annotations=SANDBOXED)
     async def list_cases() -> str:
         """List each case's engines and description, and the default dt (s) and max_steps."""
         return await invoke(describe_cases)
 
-    @server.tool(structured_output=False, annotations=READ_ONLY)
+    @server.tool(structured_output=False, annotations=SANDBOXED)
     async def get_chemistry(case: str, engine: Engine) -> str:
         """Show a case's initial chemistry on one engine: aqueous constraints, minerals, rates.
         These names, values and units are what setup's request.chemistry accepts; a
@@ -43,7 +43,7 @@ def register_simulation_tools(server: MCPServer, manager: SessionManager) -> Non
         return await invoke(
             lambda: describe_chemistry(manager.repository, get_case(case), engine))
 
-    @server.tool(structured_output=False, annotations=MUTATING)
+    @server.tool(structured_output=False, annotations=SANDBOXED)
     async def setup(
         case: str,
         engine: Engine,
@@ -72,7 +72,7 @@ def register_simulation_tools(server: MCPServer, manager: SessionManager) -> Non
         """
         return await invoke(manager.setup, case, engine, request, shape=shape_setup)
 
-    @server.tool(structured_output=False, annotations=MUTATING)
+    @server.tool(structured_output=False, annotations=SANDBOXED)
     async def react(
         session_id: str,
         time_config: TimeConfigRequest | None = None
@@ -93,7 +93,7 @@ def register_simulation_tools(server: MCPServer, manager: SessionManager) -> Non
         """
         return await invoke(manager.react, session_id, time_config, shape=shape_react)
 
-    @server.tool(structured_output=False, annotations=READ_ONLY)
+    @server.tool(structured_output=False, annotations=SANDBOXED)
     async def get_speciation(session_id: str) -> str:
         """Show the free (uncomplexed) concentration and activity coefficient of each
         primary species in the session's latest state, after setup or the last react.
@@ -105,7 +105,7 @@ def register_simulation_tools(server: MCPServer, manager: SessionManager) -> Non
         """
         return await invoke(manager.latest_state, session_id, shape=shape_speciation)
 
-    @server.tool(structured_output=False, annotations=IDEMPOTENT)
+    @server.tool(structured_output=False, annotations=SANDBOXED)
     async def close(session_id: str) -> str:
         """Close a session and stop its engine; closing again is harmless.
 

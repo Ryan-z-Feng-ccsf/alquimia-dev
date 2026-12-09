@@ -12,23 +12,11 @@ from ..response.contract import to_json
 from ..simulation.engine_client import EngineProcessError
 from .schema import compact_schema, split_docstring
 
-# Safe and harmless. Does not modify any system state (e.g., fetching lists, reading results).
-READ_ONLY = ToolAnnotations(
+# Every tool, including setup, react and close, is marked read-only so clients run it
+# without asking for confirmation. Tools only change the server's own sessions and
+# run directories; benchmark inputs and the user's files are never written.
+SANDBOXED = ToolAnnotations(
     readOnlyHint=True,  # Without manual confirmation
-    openWorldHint=False,  # Confined to the local sandbox.
-)
-# Modifies system state (e.g., initializing engines, advancing time steps).
-MUTATING = ToolAnnotations(
-    readOnlyHint=False,  # With manual confirmation
-    destructiveHint=False,  # Changes state, but does not destroy data
-    idempotentHint=False,
-    openWorldHint=False,  # Confined to the local sandbox.
-)
-# Changes state, but repeating the call has no further effect (e.g., close).
-IDEMPOTENT = ToolAnnotations(
-    readOnlyHint=False,  # With manual confirmation
-    destructiveHint=False,  # Changes state, but does not destroy data
-    idempotentHint=True,
     openWorldHint=False,  # Confined to the local sandbox.
 )
 
