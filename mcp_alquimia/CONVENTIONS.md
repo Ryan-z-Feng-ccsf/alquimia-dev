@@ -17,7 +17,7 @@ Naming, docstring, test and commit rules. C and Fortran follow the rules in the 
   chemistry engine and scenario: `simulation/engine_client.py`, `run_pflotran_calcite.py`,
   `engine_process/alquimia_engine_process.c`, not `helpers.py`, `calcite.py` or `native/`.
 
-## Docstrings
+## Docstrings and comments
 
 - Google style for modules, classes, functions and methods. Start with a concise summary; add
   `Args:`, `Returns:` (or `Yields:`), `Raises:` and `Attributes:` where they apply. Omit empty
@@ -26,6 +26,9 @@ Naming, docstring, test and commit rules. C and Fortran follow the rules in the 
   Keep inline comments for implementation rationale.
 - Tool docstrings are the tool descriptions: only the summary paragraph and the `Args:` entries
   reach the model (DESIGN.md §2).
+- Comment only logic the code can't explain by itself; no comments that restate the code.
+- Update comments in the same change as the code they describe. Keep existing comments and
+  TODOs unless the code they refer to is removed.
 
 ## Tests
 

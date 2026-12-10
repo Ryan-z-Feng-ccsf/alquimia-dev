@@ -8,8 +8,7 @@ here.
 
 **Design target: small and local models.** Tool shapes and responses are made for clients that
 are small or run locally: few optional arguments, an explicit null with a reason instead of a
-placeholder value, and compact values keyed by name. The decisions table gives the reason for
-each choice.
+placeholder value, and compact values keyed by name.
 
 How paths are written:
 - Python modules (`server/`, `simulation/`, `response/`, `requests/`, `cases/`, `chemistry/`,

@@ -11,6 +11,12 @@ design; don't add ONNX cases, tools, docs or tests.
 **Keep DESIGN.md current:** update it in the same change whenever you alter a contract, a
 response rule or a decision it lists.
 
+**Check the Alquimia API before calling something an issue:** when a setting seems to have no
+effect or output seems missing, read `alquimia/alquimia_containers.h`, `alquimia_interface.h`
+and what each engine sets in `GetEngineFunctionality`. Classify it as declared by the API
+(documented in `docs/alquimia/engine_functionality.md`), an MCP design choice, or a real bug;
+only a real bug goes in `docs/alquimia/known_issues.md`.
+
 ## Quick start
 
 Commands run from `mcp_alquimia/` unless noted. Alquimia with PFLOTRAN and CrunchFlow must
