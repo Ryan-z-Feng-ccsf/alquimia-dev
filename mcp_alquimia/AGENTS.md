@@ -1,0 +1,89 @@
+# Alquimia MCP server: guide for agents
+
+Start here before working in `mcp_alquimia/`. This file says how to build, test and run, and
+where things are. [DESIGN.md](DESIGN.md) explains how the pieces fit and why;
+[CONVENTIONS.md](CONVENTIONS.md) has the naming, test and commit rules; [README.md](README.md)
+describes the tools for people running the server.
+
+**Engines:** the MCP server targets PFloTran and CrunchFlow. ONNX is ruled out of the MCP
+design; don't add ONNX cases, tools, docs or tests.
+
+**Keep DESIGN.md current:** update it in the same change whenever you alter a contract, a
+response rule or a decision it lists.
+
+## Quick start
+
+Commands run from `mcp_alquimia/` unless noted. Alquimia with PFLOTRAN and CrunchFlow must
+already be installed in the repository's `build/install`.
+
+```bash
+uv sync --group test                                     # creates .venv
+.venv/bin/python build_tools/build_alquimia_engine_process.py
+.venv/bin/python tests/run_pytest_pipeline.py            # builds, then runs all tests
+uv run mcp-alquimia                                      # stdio server
+```
+
+## Build, test, run
+
+- **Engine process:** `build_tools/build_alquimia_engine_process.py` runs `mpicc` against
+  `build/install` (no CMake target) and writes `build/mcp_alquimia/bin/alquimia_engine_process`.
+- **Docs index:** `build_tools/build_manual_index.py` with the three `--source` arguments in
+  [docs/README.md](docs/README.md); it writes `build/mcp_alquimia/manual_index.sqlite`.
+- **Tests:** `.venv/bin/python tests/run_pytest_pipeline.py` builds first, then runs
+  everything; `--skip-build -- -m native` runs only the tests that need the real engines.
+  Reports go to `build/mcp_alquimia/test_reports/`.
+  - `tests/fake_engine_process.py` replaces the C process in `tests/server/`.
+  - `tests/integration/` runs the real engines.
+- **Container:** `containers/Dockerfile`; the entrypoint's run root is `/.alquimia/runs`. See
+  [containers/README.md](containers/README.md).
+- **Generated artifacts:** executables, the docs index and test reports go under the
+  repository's `build/mcp_alquimia/`, never inside the `mcp_alquimia/` source package.
+
+## Where to look
+
+Python modules are under `src/mcp_alquimia/`.
+
+| Task | Files |
+|---|---|
+| Add or change a tool | `server/simulation_tools.py`, `server/manual_tools.py`; descriptions come from docstrings (`server/schema.py`) |
+| Change request validation | `requests/setup.py`, `requests/time_config.py`, `requests/coercion.py` |
+| Add a case | `cases/registry.py`; staging in `cases/catalog.py` |
+| Edit chemistry in input files | `chemistry/input_document.py`, `chemistry/pflotran.py`, `chemistry/crunchflow.py`, `chemistry/patch.py`; limits in `chemistry/value_limits.py` |
+| Change what a response contains | `response/contract.py`; per-engine output in `response/engine_output_support.py`; warnings in `response/state_validity.py` |
+| Units and rounding | `utils/units.py`, `utils/numerics.py` |
+| Session lifecycle, run artifacts | `simulation/sessions.py`, `simulation/engine_client.py` |
+| Engine process (C) | `engine_process/alquimia_engine_process.c`, `engine_process/alquimia_engine_process_helpers.c` |
+| Docs served to clients | `docs/`, `manuals/search.py`, `build_tools/build_manual_index.py` |
+| Run a case without MCP | `scripts/run_batch_chem_case.py` |
+
+## Pitfalls
+
+Each line: pitfall → where it is explained · the test that guards it.
+
+- H+, OH-, e-, O2(aq), H2(aq) totals may be negative → DESIGN.md §3 Warnings ·
+  `test_negative_total_is_impossible_except_for_signed_components`
+- PFLOTRAN freezes an aqueous total at or below 1e-40 → DESIGN.md §3 Warnings ·
+  `test_pflotran_total_at_floor_is_frozen`, `test_stdio_native_pflotran_freezes_a_negative_h_total`
+- CrunchFlow reports the activity coefficient as ln γ → DESIGN.md §3 Per-engine conversions ·
+  `test_saturation_index_and_activity_use_common_scales`
+- PFLOTRAN reports the saturation index as Q/K → DESIGN.md §3 Per-engine conversions ·
+  `test_saturation_index_and_activity_use_common_scales`, `test_zero_q_over_k_is_null_with_reason`
+- pH -100 means no H+ in the case → DESIGN.md §3 Per-engine conversions ·
+  `test_ph_minus_100_is_null_with_reason`
+- CrunchFlow saturation index -500 marks a monod or irreversible mineral → DESIGN.md §3
+  Per-engine conversions · `test_crunchflow_minus_500_saturation_index_is_null_with_reason`
+- Auxiliary vectors are zero-filled, so an unfilled field reads as 0 → DESIGN.md §3 null versus
+  0 · `test_unprovided_field_is_null_with_reason_not_zero`
+- `kMaxReactSteps` (C) must equal `MAX_REACT_STEPS` (`requests/time_config.py`) → DESIGN.md §1 ·
+  test: TODO (step 3)
+- C `Setup()` re-checks physical ranges; keep it in sync with `SetupRequest` → DESIGN.md §4 ·
+  test: TODO (step 3)
+- The eval scorer reads `pH`, `aqueous_total.X`, `immobile_total.X`,
+  `mineral_volume_fraction.X`, `time`, `dt`, `total_steps` by name → DESIGN.md §2 Client
+  response · test: TODO (step 3)
+- Doc section ids such as `alquimia/known-issues/12` depend on heading order, and the eval
+  cites some of them → [docs/README.md](docs/README.md) · test: TODO (step 3)
+
+## MCP naming
+
+Client-facing JSON keys whose names differ from Alquimia's (filled in step 4).
