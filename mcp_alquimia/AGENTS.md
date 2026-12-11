@@ -38,7 +38,7 @@ uv run mcp-alquimia                                      # stdio server
 - **Tests:** `.venv/bin/python tests/run_pytest_pipeline.py` builds first, then runs
   everything; `--skip-build -- -m native` runs only the tests that need the real engines.
   Reports go to `build/mcp_alquimia/test_reports/`.
-  - `tests/fake_engine_process.py` replaces the C process in `tests/server/`.
+  - `tests/fake_engine_process.py` replaces the C process in `tests/mcp_alquimia/server/`.
   - `tests/integration/` runs the real engines.
 - **Container:** `containers/Dockerfile`; the entrypoint's run root is `/.alquimia/runs`. See
   [containers/README.md](containers/README.md).

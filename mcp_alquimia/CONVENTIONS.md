@@ -32,12 +32,15 @@ Naming, docstring, test and commit rules. C and Fortran follow the rules in the 
 
 ## Tests
 
+- Unit tests mirror src: `tests/mcp_alquimia/<subpackage>/test_<module>.py` tests
+  `src/mcp_alquimia/<subpackage>/<module>.py`. `tests/integration/` runs the real engines,
+  `tests/containers/` covers `containers/`, and shared helpers stay at the `tests/` root.
 - Test names are behaviour sentences: `test_<subject>_<does_something>`.
 - Every test module has a one-line docstring.
 - Async files use module-level `pytestmark = pytest.mark.anyio` (combined with `native` as a
   list).
 - Shared fixtures live in `conftest.py`: `anyio_backend` once in `tests/conftest.py`, the `call`
-  tool caller in `tests/server/conftest.py`.
+  tool caller in `tests/mcp_alquimia/server/conftest.py`.
 - Module-level test data constants are `UPPER_CASE`.
 - Engine names are constants in `src/mcp_alquimia/cases/registry.py`: `PFLOTRAN = "PFloTran"`,
   `CRUNCHFLOW = "CrunchFlow"`, `ONNX = "ONNX"` (mirroring `kAlquimiaStringPFloTran` etc.),
