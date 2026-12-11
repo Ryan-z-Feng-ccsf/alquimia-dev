@@ -41,8 +41,8 @@ CHEMISTRY_UNITS = {**CONSTRAINT_UNITS, **MINERAL_UNITS}
 # Units of every field in setup, react and get_speciation responses.
 RESPONSE_UNITS = {
     "temperature": "degC",
-    "density": "kg/m^3",
-    "pressure": "Pa",
+    "water_density": "kg/m^3",
+    "aqueous_pressure": "Pa",
     "volume": "m^3",
     "time": "s",
     "dt": "s",

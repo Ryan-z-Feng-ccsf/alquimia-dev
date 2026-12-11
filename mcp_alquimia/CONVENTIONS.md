@@ -1,7 +1,8 @@
 # Conventions for mcp_alquimia
 
 Naming, docstring, test and commit rules. C and Fortran follow the rules in the root
-[AGENTS.md](../AGENTS.md) §3.
+[AGENTS.md](../AGENTS.md) §3, and the engine process C code also follows "C engine process"
+below.
 
 ## Naming
 
@@ -29,6 +30,23 @@ Naming, docstring, test and commit rules. C and Fortran follow the rules in the 
 - Comment only logic the code can't explain by itself; no comments that restate the code.
 - Update comments in the same change as the code they describe. Keep existing comments and
   TODOs unless the code they refer to is removed.
+
+## C engine process
+
+Rules for `engine_process/`, matching `alquimia/` where the root AGENTS.md §3 is silent.
+
+- **Braces:** a function's opening brace on its own line; control-flow braces on the same line
+  (`if (...) {`, `} else {`). A one-statement body may omit them. No trailing whitespace.
+- **Comments:** Doxygen (`/** @brief … @param … @return … */`) on every function: in the
+  header for exported functions, at the definition for `static` ones, never both. Headers use
+  only `/* */`; inside function bodies use `//`.
+- **Names:** exported functions carry `EngineProcess` (`EngineProcessSend`,
+  `ExecuteEngineProcessRequest`) so they cannot clash with Alquimia or cJSON symbols. Helpers
+  on an Alquimia type use Verb-Alquimia-Noun (`AddAlquimiaVectorDoubleToJson`). Locals use the
+  Alquimia interface's names (`engine_name`, `input_file`, `condition_name`).
+- **Wire keys** use Alquimia names (`primary_names`, `water_density`, `condition_name`); change
+  the C writer or reader, the Python side, `tests/fake_engine_process.py` and DESIGN.md §2
+  together.
 
 ## Tests
 
@@ -92,7 +110,8 @@ def test_<subject>_<does_something>(engine, snapshot):
 ```
 feat(mcp): expose auxiliary output in react
 
-- Send GetAuxiliaryOutput vectors in Snapshot() from the C engine process.
+- Send GetAuxiliaryOutput vectors in CreateEngineProcessSnapshot() from
+  the C engine process.
 - Expose mineral_saturation_index in the react state, returning null with a
   reason when an engine does not fill a field.
 

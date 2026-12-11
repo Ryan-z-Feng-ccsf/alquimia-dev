@@ -25,29 +25,29 @@ from .engine_output_support import (
 from .state_validity import state_warnings
 
 # Staged setup keys the engine needs but the client does not.
-_SETUP_INTERNALS = ("engine", "input_file", "initial_condition")
+_SETUP_INTERNALS = ("engine", "input_file", "condition_name")
 
 # Response field, raw snapshot key, and the Alquimia engine functionality flags shown after
 # it. A flag is shown only when false (the engine ignores that setting); true is noise.
 # Pressure is not in the snapshot, so its flag follows temperature.
 _PHYSICAL_FIELDS = (
-    ("temperature", "temperature_celsius", ("temperature_dependent", "pressure_dependent")),
+    ("temperature", "temperature", ("temperature_dependent", "pressure_dependent")),
     ("porosity", "porosity", ("porosity_update",)),
 )
 
 # Response group, raw state vector, and the metadata list naming its entries.
 _NAMED_GROUPS = (
-    ("aqueous_total", "total_mobile", "primary_species"),
-    ("immobile_total", "total_immobile", "primary_species"),
-    ("mineral_volume_fraction", "mineral_volume_fraction", "minerals"),
+    ("aqueous_total", "total_mobile", "primary_names"),
+    ("immobile_total", "total_immobile", "primary_names"),
+    ("mineral_volume_fraction", "mineral_volume_fraction", "mineral_names"),
 )
 
 # Auxiliary output sent with every state: response group, raw vector, metadata names.
 _AUXILIARY_GROUPS = (
-    ("mineral_saturation_index", "mineral_saturation_index", "minerals"),
-    ("mineral_rate", "mineral_reaction_rate", "minerals"),
-    ("gas_partial_pressure", "gas_partial_pressure", "gases"),
-    ("aqueous_kinetic_rate", "aqueous_kinetic_rate", "aqueous_kinetics"),
+    ("mineral_saturation_index", "mineral_saturation_index", "mineral_names"),
+    ("mineral_rate", "mineral_reaction_rate", "mineral_names"),
+    ("gas_partial_pressure", "gas_partial_pressure", "gas_names"),
+    ("aqueous_kinetic_rate", "aqueous_kinetic_rate", "aqueous_kinetic_names"),
 )
 
 # Speciation sent only by get_speciation: response group and raw vector.
@@ -77,10 +77,10 @@ def shape_metadata(
     Args:
         raw: Engine snapshot with total_mobile, total_immobile and
             mineral_volume_fraction vectors, pH (None for ONNX, -100 without H+),
-            temperature_celsius, porosity and, except for ONNX, the auxiliary
+            temperature, porosity and, except for ONNX, the auxiliary
             vectors of engine_output_support.AUXILIARY_VECTORS.
-        metadata: Engine setup metadata; primary_species, minerals, gases and
-            aqueous_kinetics give the order of the vectors, and functionality holds
+        metadata: Engine setup metadata; primary_names, mineral_names, gas_names
+            and aqueous_kinetic_names give the order of the vectors, and functionality holds
             the engine's temperature_dependent, pressure_dependent and
             porosity_update flags.
         engine: Engine name as list_cases gives it.
@@ -228,7 +228,7 @@ def shape_speciation(result: dict[str, Any]) -> dict[str, Any]:
         response[name] = {
             key: round_significant(value)
             for index, (key, value) in enumerate(
-                zip(metadata["primary_species"], auxiliary[source], strict=True)
+                zip(metadata["primary_names"], auxiliary[source], strict=True)
             )
             if index not in skipped_indices
         }

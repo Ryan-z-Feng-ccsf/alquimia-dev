@@ -206,10 +206,10 @@ async def test_setup_request_overrides_and_is_recorded(call, manager):
                              request={"temperature": 60.0, "porosity": 0.3})
         setup_arguments = FakeEngineProcess.instances[0].setup_arguments
         assert setup_arguments["temperature"] == 60.0 and setup_arguments["porosity"] == 0.3
-        assert setup_arguments["density"] == 997.16 and setup_arguments["engine"] == PFLOTRAN
+        assert setup_arguments["water_density"] == 997.16 and setup_arguments["engine"] == PFLOTRAN
         assert session["settings"] == {
             key: value for key, value in setup_arguments.items()
-            if key not in ("engine", "input_file", "initial_condition")}
+            if key not in ("engine", "input_file", "condition_name")}
         assert (session["case"], session["engine"]) == (CALCITE_SHORT, PFLOTRAN)
         assert session["units"]["aqueous_total"] == "mol/L water"
         assert set(session) == {
@@ -229,8 +229,8 @@ async def test_setup_request_overrides_and_is_recorded(call, manager):
 async def test_invalid_request_is_rejected_before_launch(manager):
     """Bad fields fail without creating a run directory or process."""
     async with Client(create_server(manager)) as client:
-        for request in ({"input_file": "/etc/passwd"}, {"porosity": 2}, {"density": "heavy"},
-                        {"density": True}, {"density": "true"}, {"porosity": "2"}, {"initial_condition": ""}):
+        for request in ({"input_file": "/etc/passwd"}, {"porosity": 2}, {"water_density": "heavy"},
+                        {"water_density": True}, {"water_density": "true"}, {"porosity": "2"}, {"condition_name": ""}):
             error = await client.call_tool(
                 "setup", {"case": CALCITE_SHORT, "engine": PFLOTRAN, "request": request}
             )
@@ -246,13 +246,13 @@ async def test_setup_schema_exposes_the_typed_request(manager):
         schema = tools["setup"].input_schema
         request = schema["$defs"]["SetupRequest"]
         assert set(request["properties"]) == {
-            "density",
+            "water_density",
             "porosity",
             "temperature",
-            "pressure",
+            "aqueous_pressure",
             "volume",
             "saturation",
-            "initial_condition",
+            "condition_name",
             "chemistry"
         }
         assert set(schema["$defs"]["ChemistryRequest"]["properties"]) == {
@@ -409,7 +409,7 @@ async def test_unknown_initial_condition_is_refused(manager):
     async with Client(create_server(manager)) as client:
         refused = await client.call_tool("setup", {
             "case": CALCITE_SHORT, "engine": PFLOTRAN,
-            "request": {"initial_condition": "driver_ic"}
+            "request": {"condition_name": "driver_ic"}
             }
         )
         assert refused.is_error and "valid: initial" in refused.content[0].text

@@ -3,7 +3,7 @@
 from mcp_alquimia.cases.registry import CRUNCHFLOW, PFLOTRAN
 from mcp_alquimia.response.state_validity import state_warnings
 
-METADATA = {"primary_species": ["H+", "Ca++"], "minerals": ["Calcite"]}
+METADATA = {"primary_names": ["H+", "Ca++"], "mineral_names": ["Calcite"]}
 RAW = {
     "total_mobile": [1.0e-03, 1.0e-04],
     "mineral_volume_fraction": [0.2],
@@ -61,7 +61,7 @@ def test_nonpositive_activity_or_free_ion_with_a_total_is_flagged():
 
 def test_pflotran_immobile_zeros_are_not_flagged():
     """PFLOTRAN sets free ion and gamma to 0 for immobile species by definition."""
-    metadata = {**METADATA, "primary_species": ["H+", "Ca++", ">Site"]}
+    metadata = {**METADATA, "primary_names": ["H+", "Ca++", ">Site"]}
     raw = {
         **RAW,
         "total_mobile": [1.0e-03, 1.0e-04, 0.5],
@@ -97,14 +97,14 @@ def test_negative_total_is_impossible_except_for_signed_components():
     assert warnings == [
         "aqueous_total.Ca++ is -1e-06, which cannot be negative: this state is not reliable."
     ]
-    metadata = {**METADATA, "primary_species": ["H+", "O2(aq)"]}
+    metadata = {**METADATA, "primary_names": ["H+", "O2(aq)"]}
     raw = {**raw, "total_mobile": [-1.0e-05, -2.0e-04]}
     assert state_warnings(raw, metadata, CRUNCHFLOW) == []
 
 
 def test_negative_amounts_are_impossible():
     """Sorbed totals, volume fractions, gas pressures and free ions cannot be negative."""
-    metadata = {**METADATA, "gases": ["CO2(g)"]}
+    metadata = {**METADATA, "gas_names": ["CO2(g)"]}
     raw = {
         **RAW,
         "total_immobile": [0.0, -1.0e-03],

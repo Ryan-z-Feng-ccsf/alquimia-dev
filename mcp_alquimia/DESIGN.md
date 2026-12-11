@@ -39,7 +39,7 @@ simulation/engine_client.py  AlquimiaEngineProcess   one JSON line per request o
   │    replies come back on --response-fd           (request < 16 KB, reply < 8 MiB)
   ▼
 engine_process/alquimia_engine_process.c             C process, one per session
-engine_process/alquimia_engine_process_helpers.c     Setup(), Execute(), Snapshot()
+engine_process/alquimia_engine_process_helpers.c     ExecuteEngineProcessRequest() dispatches
   │    operations: setup, initialize, react {dt, max_steps}, get_results, close
   ▼
 alquimia/ (CreateAlquimiaInterface, ReactionStepOperatorSplit, GetAuxiliaryOutput)
@@ -62,15 +62,23 @@ The return path is raw snapshot → `SessionManager` (appends it to `history` an
 
 ## 2. Contracts
 
+### C request (Python → engine process)
+One JSON object per line with an `operation`. Keys use Alquimia names.
+
+- **`setup`:** `engine`, `input_file`, `condition_name`, `water_density`, `temperature`,
+  `aqueous_pressure`, `porosity`, `volume`, `saturation` (built by `cases/catalog.py`
+  `build_setup` from `SetupRequest`, whose fields have the same names).
+- **`react`:** `dt`, `max_steps`. `initialize`, `get_results` and `close` take no arguments.
+
 ### C reply (engine process → Python)
 Every reply is `{"success": true, "result": …}` or
 `{"success": false, "error": {operation, code, message}}`.
 
-- **`setup` result:** `primary_species`, `minerals`, `gases`, `aqueous_kinetics` (name lists;
-  they fix the order of every vector) and `functionality`
+- **`setup` result:** `primary_names`, `mineral_names`, `gas_names`,
+  `aqueous_kinetic_names` (name lists; they fix the order of every vector) and `functionality`
   `{temperature_dependent, pressure_dependent, porosity_update}`.
 - **Snapshot** (`initialize`, `react`, `get_results`): `time`, `total_steps`, `pH`,
-  `temperature_celsius`, `porosity`, plus these vectors:
+  `temperature`, `porosity`, plus these vectors:
   - `total_mobile`, `total_immobile` and `mineral_volume_fraction`, from `AlquimiaState`;
   - `mineral_saturation_index`, `mineral_reaction_rate`, `gas_partial_pressure`,
     `aqueous_kinetic_rate`, `primary_free_ion_concentration` and `primary_activity_coeff`,
@@ -147,4 +155,5 @@ Built by `response/contract.py`:
   is converted with the water density.
 - **Limits** are in `chemistry/value_limits.py`. Outside the allowed range a value is rejected;
   outside the typical range it is accepted with a warning. `get_chemistry` reports both ranges.
-- **The C side re-checks physical ranges in `Setup()`.** Keep it in sync with `SetupRequest`.
+- **The C side re-checks physical ranges in `SetupEngineProcessSession()`.** Keep it in sync
+  with `SetupRequest`.

@@ -23,7 +23,7 @@ and water density. PFLOTRAN's `ReactionPrintConstraint` (IF-P:1399) sets the 25 
 temperature and reference density in NULL flow mode (`reaction.F90:2189-2195`), and they are
 copied back to the state (IF-P:1781-1783). CrunchFlow uses the input condition's `temperature`
 (IF-C:1555, 1781) and copies it back (IF-C:2508-2509). The MCP restores the setup temperature
-after initialization and after every step (`helpers.c:198-199`), so reaction steps use the
+after initialization and after every step (`helpers.c:146-147`), so reaction steps use the
 requested temperature. The CrunchFlow initial condition is still equilibrated at the input
 condition's temperature (25 °C in every case), so with a different setup temperature the
 initial state and the steps are at different temperatures.
@@ -33,7 +33,7 @@ initial state and the steps are at different temperatures.
 With `porosity_update` false the engine should leave porosity alone, but PFLOTRAN's
 `ProcessCondition` and `ReactionStepOperatorSplit` pass an uninitialized local `porosity`
 (IF-P:374, 504) to `CopyAuxVarsToAlquimia`, which writes it into `state.porosity` (IF-P:1785).
-This is why the MCP resets porosity to the setup value after every step (`helpers.c:198`).
+This is why the MCP resets porosity to the setup value after every step (`helpers.c:146`).
 
 ### CrunchFlow reports porosity_update true for constant-porosity inputs
 
@@ -56,7 +56,7 @@ at 25 °C. No current case sets an activation energy.
 ### A step that does not converge ends the session and loses that react call
 
 Engines: PFLOTRAN and CrunchFlow. The MCP stops at the first non-converged step
-(`helpers.c:465-473`) and the Python session manager drops the session on any error
+(`helpers.c:422-429`) and the Python session manager drops the session on any error
 (`SessionManager._request` in `mcp_alquimia/src/mcp_alquimia/simulation/sessions.py`). Steps completed earlier in the
 same `react` call are not returned. The MCP does not cut dt or retry.
 
@@ -93,11 +93,11 @@ most `--timeout` seconds (default 60) for it. A timeout ends the session. Workar
 
 The session ends with little detail; check `engine_output.log` in the session run directory.
 
-### An invalid initial_condition fails setup
+### An invalid condition_name fails setup
 
-`initial_condition` is not validated at setup
+`condition_name` is not validated at setup
 (`mcp_alquimia/src/mcp_alquimia/cases/catalog.py`). The `*-ac-*` cases name an empty
-`driver_ic` condition and require `initial_condition` in the setup request; use a condition
+`driver_ic` condition and require `condition_name` in the setup request; use a condition
 name defined in the input file (for example `initial`). PFLOTRAN then fails while setup initializes it, with
 "Could not find pflotran constraint" (IF-P:440-444) and the session ends.
 

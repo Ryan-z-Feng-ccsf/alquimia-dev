@@ -106,7 +106,7 @@ class SessionManager:
 
         Returns:
             session_id, case, engine, setup (the staged settings sent to the
-            engine, including engine, input_file and initial_condition),
+            engine, including engine, input_file and condition_name),
             time_config (dt and max_steps), warnings for allowed but atypical
             settings, and the initialized raw state with its metadata. No reaction
             step is run.

@@ -42,19 +42,7 @@
 // TimeConfigRequest so an oversized loop is refused before it starts.
 static const int kMaxReactSteps = 10000;
 
-/**
- * @brief Constructs a structured JSON error response object for engine failures.
- * @param[in] operation Name of the subsystem or lifecycle phase where failure occurred.
- * @param[in] code Numeric error code indicating the underlying subsystem status.
- * @param[in] message Human-readable description explaining the failure reason.
- * @return Newly allocated cJSON root object representing the error payload, or NULL on allocation failure.
- *
- * The caller assumes ownership of the returned cJSON tree and is responsible
- * for freeing it (typically via Send()). Creates a top-level
- * {"success": false} wrapper enclosing an "error" dictionary with the operation context,
- * return code, and message.
- */
-cJSON* Error(const char* operation, int error_code, const char* message)
+cJSON* EngineProcessError(const char* operation, int error_code, const char* message)
 {
   cJSON* reply = cJSON_CreateObject();
   cJSON_AddBoolToObject(reply, "success", false);
@@ -65,18 +53,7 @@ cJSON* Error(const char* operation, int error_code, const char* message)
   return reply;
 }
 
-/**
- * @brief Constructs a structured JSON success response object.
- * @param[in] result cJSON object containing the output data of a successful operation.
- *                   Note: Ownership of this pointer is transferred to the returned root object.
- * @return Newly allocated cJSON root object representing the success payload.
- *
- * The caller assumes ownership of the returned cJSON tree and is responsible
- * for freeing it (typically via Send()). Creates a top-level {"success": true} wrapper 
- * enclosing the provided "result" payload. Because cJSON_AddItemToObject transfers 
- * memory ownership, freeing this returned root will automatically free the nested result object.
- */
-cJSON* Success(cJSON* result)
+cJSON* EngineProcessSuccess(cJSON* result)
 {
   cJSON* reply = cJSON_CreateObject();
   cJSON_AddBoolToObject(reply, "success", true);
@@ -84,18 +61,7 @@ cJSON* Success(cJSON* result)
   return reply;
 }
 
-/**
- * @brief Serializes a cJSON tree and transmits it over the response stream.
- * @param[in,out] response Open file stream targeted for IPC communication.
- * @param[in] reply Root cJSON object containing the structured payload to transmit.
- * @return True only if serialization succeeded, the payload was written, and the buffer was flushed.
- *
- * Formats the cJSON structure into a single-line unformatted string and appends
- * a trailing newline for line-delimited stream protocol consumers. Forces an immediate
- * fflush() to bypass standard stream buffering and prevent reader deadlocks.
- * Unconditionally consumes and frees both the serialized text buffer and the input reply tree.
- */
-bool Send(FILE* response, cJSON* reply)
+bool EngineProcessSend(FILE* response, cJSON* reply)
 {
   char* text = cJSON_PrintUnformatted(reply);
   bool success = text &&
@@ -106,32 +72,18 @@ bool Send(FILE* response, cJSON* reply)
   return success;
 }
 
-/**
- * @brief Safely extracts a non-empty string field from a JSON object using strict case matching.
- * @param[in] object The parent cJSON object to inspect.
- * @param[in] key The case-sensitive property name to look up.
- * @return Pointer to the string value, or NULL if the key is missing, not a string, or is an empty string ("").
- *
- * This helper enforces strict type and boundary validation. By checking item->valuestring[0], 
- * it intentionally treats empty strings as invalid/missing data. The returned pointer is owned 
- * by the cJSON tree and must not be freed by the caller.
- */
-const char* JsonToString(const cJSON* object, const char* key)
+const char* EngineProcessJsonToString(const cJSON* object, const char* key)
 {
   const cJSON* item = cJSON_GetObjectItemCaseSensitive(object, key);
   return cJSON_IsString(item) && item->valuestring[0] ? item->valuestring : NULL;
 }
 
 /**
- * @brief Safely extracts and validates a finite floating-point number from a JSON object.
- * @param[in] object The parent cJSON object to inspect.
- * @param[in] key The case-sensitive property name to look up.
- * @param[out] value Pointer to the destination double where the extracted number will be stored.
- * @return True if the key exists, is a valid number, and is finite; otherwise false.
- *
- * This helper ensures numerical safety for the computational engine by rejecting missing 
- * keys, non-numeric types, and special floating-point values (NaN, Infinity). The output 
- * parameter `value` remains unmodified unless all validation checks pass.
+ * @brief Reads a finite number field with a case-sensitive key.
+ * @param[in] object JSON object to read.
+ * @param[in] key Field name.
+ * @param[out] value Destination; unchanged unless the field is valid.
+ * @return True if the field exists, is a number and is finite (not NaN or Infinity).
  */
 static bool JsonToNumber(const cJSON* object, const char* key, double* value)
 {
@@ -143,16 +95,15 @@ static bool JsonToNumber(const cJSON* object, const char* key, double* value)
 }
 
 /**
- * @brief Extracts a strictly positive integer bounded by a maximum from a JSON object.
- * @param[in] object The parent cJSON object to inspect.
- * @param[in] key The case-sensitive property name to look up.
+ * @brief Reads a whole number in [1, maximum] with a case-sensitive key.
+ * @param[in] object JSON object to read.
+ * @param[in] key Field name.
  * @param[in] maximum Largest accepted value.
- * @param[out] value Destination for the extracted integer.
- * @return True if the key holds a whole number in [1, maximum]; otherwise false.
+ * @param[out] value Destination; unchanged unless the field is valid.
+ * @return True if the field holds a whole number in [1, maximum].
  *
  * cJSON stores every number as a double, so fractional, non-finite and out-of-range
- * values are rejected before the cast. The output parameter `value` remains
- * unmodified unless all validation checks pass.
+ * values are rejected before the cast.
  */
 static bool JsonToPositiveInt(const cJSON* object, const char* key, int maximum, int* value)
 {
@@ -166,32 +117,29 @@ static bool JsonToPositiveInt(const cJSON* object, const char* key, int maximum,
 }
 
 /**
- * @brief Handles engine-level failures by marking the session failed and formatting an error response.
- * @param[in,out] simulation_session Active simulation session whose status holds the failure details.
- * @param[in] operation Subsystem or lifecycle phase where the engine failure occurred.
- * @return Newly allocated cJSON root object encoding the error details, or NULL on allocation failure.
+ * @brief Marks the session failed and returns the engine's status as an error reply.
+ * @param[in,out] simulation_session Session whose status holds the engine failure.
+ * @param[in] operation Lifecycle phase or request that failed.
+ * @return New error reply owned by the caller, or NULL on allocation failure.
  *
- * Latches simulation_session->failed to true to lock down the session and prevent subsequent
- * operations from running on corrupted engine state. Extracts the numeric error code and message
- * populated by the underlying chemistry interface status and delegates JSON construction to Error().
+ * Once failed, the session refuses every further request, so nothing runs on
+ * corrupted engine state.
  */
-static cJSON* EngineError(SimulationEngineSession* simulation_session, const char* operation)
+static cJSON* FailEngineProcessSession(SimulationEngineSession* simulation_session,
+                                       const char* operation)
 {
   simulation_session->failed = true;
-  return Error(operation, simulation_session->status.error, simulation_session->status.message);
+  return EngineProcessError(operation, simulation_session->status.error,
+                            simulation_session->status.message);
 }
 
 /**
- * @brief Restores the fixed porosity and temperature and recomputes auxiliary output after a
- *        chemistry call.
- * @param[in,out] simulation_session Active session whose state and auxiliary output are updated.
- * @return True on success; false if the engine reported an error in simulation_session->status.
+ * @brief Restores the setup porosity and temperature and recomputes auxiliary output.
+ * @param[in,out] simulation_session Session whose state and auxiliary output are updated.
+ * @return True on success; false if the engine reported an error in its status.
  *
- * Preserves the fixed-porosity convention of the supported batch benchmarks. Runs
- * after every reaction step, as BatchChemDriver does, so a looped react request
- * reproduces the same sequence of single-step requests. The temperature is restored
- * because ProcessCondition overwrites it: PFLOTRAN's NULL flow mode sets the 25 degC
- * reference and CrunchFlow uses the input file condition's temperature.
+ * Runs after every reaction step, as BatchChemDriver does, so a looped react request
+ * reproduces the same sequence of single-step requests.
  */
 static bool RefreshAuxiliaryOutput(SimulationEngineSession* simulation_session)
 {
@@ -209,21 +157,17 @@ static bool RefreshAuxiliaryOutput(SimulationEngineSession* simulation_session)
 }
 
 /**
- * @brief Serializes an Alquimia double vector to a JSON array and appends it to a parent object.
- * @param[in,out] result Target cJSON object where the newly created array will be attached.
- * @param[in] key Property name (key) for the newly appended JSON array.
- * @param[in] vector Pointer to the Alquimia numerical vector to serialize.
- * @return True if successful; false if any element is non-finite (NaN or Infinity), leaving the parent object unmodified.
- *
- * Enforces strict JSON numerical compliance by pre-scanning the vector to ensure all 
- * values are finite, as NaN and Infinity are illegal in the JSON specification. 
- * Safely handles empty vectors (size == 0) by gracefully generating an empty JSON array ([]).
+ * @brief Adds an Alquimia double vector to a JSON object as an array.
+ * @param[in,out] result JSON object that receives the array.
+ * @param[in] key Field name of the array.
+ * @param[in] vector Vector to add; an empty one gives [].
+ * @return True on success; false, leaving result unchanged, if any element is NaN or
+ *         Infinity, which JSON cannot represent.
  */
-static bool AlquimiaVectorDoubleToJson(cJSON* result, const char* key,
-                   const AlquimiaVectorDouble* vector)
+static bool AddAlquimiaVectorDoubleToJson(cJSON* result, const char* key,
+                                          const AlquimiaVectorDouble* vector)
 {
-  for (int i = 0; i < vector->size; ++i)
-  {
+  for (int i = 0; i < vector->size; ++i) {
     if (!isfinite(vector->data[i]))
       return false;
   }
@@ -236,45 +180,48 @@ static bool AlquimiaVectorDoubleToJson(cJSON* result, const char* key,
 }
 
 /**
- * @brief Captures the current physical and chemical state of the simulation engine into a JSON object.
- * @param[in,out] simulation_session The active simulation session containing current state data.
- *                  (May be marked as failed if numerical corruption is detected).
- * @param[in] operation The name of the triggering operation (e.g., "react"), used for error reporting.
- * @return A cJSON object wrapped in Success() containing the snapshot, or an Error() payload on failure.
+ * @brief Creates a state snapshot reply from the session's Alquimia state.
+ * @param[in,out] simulation_session Session to read; marked failed on non-finite output.
+ * @param[in] operation Request that triggered the snapshot, for error replies.
+ * @return Success reply holding the snapshot, or an error reply.
  *
- * Serializes core thermodynamic variables (temperature, porosity), geochemical properties (pH), 
- * and concentration vectors (mobile/immobile species, mineral fractions). Except for ONNX, which
- * fills no auxiliary output, it also passes on the engine's auxiliary output as reported: mineral
- * saturation indices and reaction rates, gas partial pressures, aqueous kinetic rates, and primary
- * free-ion concentrations and activity coefficients. Fields an engine never fills stay zero from
- * allocation; the MCP server, not this process, knows which those are. Secondary species are not
- * sent because Alquimia does not name them. Performs strict numerical 
- * validation across all exported data; if any NaN or Infinity values are encountered, it safely 
- * aborts serialization, permanently flags the session as failed, and returns an error.
+ * Holds time, total_steps, pH, temperature, porosity and the total_mobile,
+ * total_immobile and mineral_volume_fraction vectors. Except for ONNX, which fills no
+ * auxiliary output, it also passes on the engine's auxiliary output as reported:
+ * mineral saturation indices and reaction rates, gas partial pressures, aqueous kinetic
+ * rates, and primary free-ion concentrations and activity coefficients. Fields an
+ * engine never fills stay zero from allocation; the MCP server, not this process,
+ * knows which those are. Secondary species are not sent because Alquimia does not
+ * name them.
  */
-static cJSON* Snapshot(SimulationEngineSession* simulation_session, const char* operation) 
+static cJSON* CreateEngineProcessSnapshot(SimulationEngineSession* simulation_session,
+                                          const char* operation)
 {
   AlquimiaState* state = &simulation_session->data.state;
   AlquimiaAuxiliaryOutputData* output = &simulation_session->data.aux_output;
   cJSON* result = cJSON_CreateObject();
   if ((!simulation_session->is_onnx && !isfinite(output->pH)) ||
       !isfinite(state->temperature) ||
-      !AlquimiaVectorDoubleToJson(result, "total_mobile", &state->total_mobile) ||
-      !AlquimiaVectorDoubleToJson(result, "total_immobile", &state->total_immobile) ||
-      !AlquimiaVectorDoubleToJson(result, "mineral_volume_fraction", &state->mineral_volume_fraction) ||
+      !AddAlquimiaVectorDoubleToJson(result, "total_mobile", &state->total_mobile) ||
+      !AddAlquimiaVectorDoubleToJson(result, "total_immobile", &state->total_immobile) ||
+      !AddAlquimiaVectorDoubleToJson(result, "mineral_volume_fraction",
+                                     &state->mineral_volume_fraction) ||
       (!simulation_session->is_onnx &&
-       (!AlquimiaVectorDoubleToJson(result, "aqueous_kinetic_rate", &output->aqueous_kinetic_rate) ||
-        !AlquimiaVectorDoubleToJson(result, "mineral_saturation_index", &output->mineral_saturation_index) ||
-        !AlquimiaVectorDoubleToJson(result, "mineral_reaction_rate", &output->mineral_reaction_rate) ||
-        !AlquimiaVectorDoubleToJson(result, "gas_partial_pressure", &output->gas_partial_pressure) ||
-        !AlquimiaVectorDoubleToJson(result, "primary_free_ion_concentration",
-                                    &output->primary_free_ion_concentration) ||
-        !AlquimiaVectorDoubleToJson(result, "primary_activity_coeff",
-                                    &output->primary_activity_coeff))))
-  {
+       (!AddAlquimiaVectorDoubleToJson(result, "aqueous_kinetic_rate",
+                                       &output->aqueous_kinetic_rate) ||
+        !AddAlquimiaVectorDoubleToJson(result, "mineral_saturation_index",
+                                       &output->mineral_saturation_index) ||
+        !AddAlquimiaVectorDoubleToJson(result, "mineral_reaction_rate",
+                                       &output->mineral_reaction_rate) ||
+        !AddAlquimiaVectorDoubleToJson(result, "gas_partial_pressure",
+                                       &output->gas_partial_pressure) ||
+        !AddAlquimiaVectorDoubleToJson(result, "primary_free_ion_concentration",
+                                       &output->primary_free_ion_concentration) ||
+        !AddAlquimiaVectorDoubleToJson(result, "primary_activity_coeff",
+                                       &output->primary_activity_coeff)))) {
     cJSON_Delete(result);
     simulation_session->failed = true;
-    return Error(operation, -1, "Engine returned non-finite output");
+    return EngineProcessError(operation, -1, "Engine returned non-finite output");
   }
   cJSON_AddNumberToObject(result, "time", simulation_session->time);
   cJSON_AddNumberToObject(result, "total_steps", simulation_session->total_steps);
@@ -282,65 +229,77 @@ static cJSON* Snapshot(SimulationEngineSession* simulation_session, const char* 
     cJSON_AddNumberToObject(result, "pH", output->pH);
   else
     cJSON_AddNullToObject(result, "pH");
-  cJSON_AddNumberToObject(result, "temperature_celsius", state->temperature);
+  cJSON_AddNumberToObject(result, "temperature", state->temperature);
   cJSON_AddNumberToObject(result, "porosity", state->porosity);
-  return Success(result);
+  return EngineProcessSuccess(result);
 }
 
 /**
- * @brief Initializes the geochemical engine, validates physical parameters, and allocates session memory.
- * @param[in,out] simulation_session Target session to configure and allocate.
- * @param[in] request JSON object containing the setup parameters (engine, input_file, conditions, etc.).
- * @return Newly allocated cJSON root object with setup metadata on success, or an error payload on failure.
- *
- * Extracts and validates boundary constraints for physical properties (temperature, pressure, porosity, etc.).
- * Verifies read permissions for the chemistry input file before bootstrapping the underlying Alquimia 
- * interface. Upon successful engine initialization, allocates internal data structures and returns 
- * problem metadata: primary species, mineral, gas and aqueous kinetic names, which give the
- * order of the snapshot vectors, and the
- * engine's temperature_dependent, pressure_dependent and porosity_update functionality flags.
+ * @brief Adds an Alquimia string vector to a JSON object as an array.
+ * @param[in,out] result JSON object that receives the array.
+ * @param[in] key Field name of the array.
+ * @param[in] vector Vector to add; an empty one gives [].
  */
-static cJSON* Setup(SimulationEngineSession* simulation_session, const cJSON* request) 
+static void AddAlquimiaVectorStringToJson(cJSON* result, const char* key,
+                                          const AlquimiaVectorString* vector)
 {
-  const char* chem_engine = JsonToString(request, "engine");
-  const char* chem_input_file = JsonToString(request, "input_file");
-  const char* cond_name = JsonToString(request, "initial_condition");
-  AlquimiaState* state = &simulation_session->data.state;
-  AlquimiaProperties* props = &simulation_session->data.properties;
-  if (simulation_session->setup_complete) 
-    return Error("setup", -1, "Already set up");
+  cJSON_AddItemToObject(
+    result, key,
+    vector->size ? cJSON_CreateStringArray((const char* const*)vector->data, vector->size)
+                 : cJSON_CreateArray()
+  );
+}
 
-  if (!chem_engine || !chem_input_file || !cond_name || strlen(cond_name) > 255 ||
-      !JsonToNumber(request, "density", &state->water_density) ||
+/**
+ * @brief Validates the setup request, sets up the engine and allocates the session data.
+ * @param[in,out] simulation_session Session to set up.
+ * @param[in] request JSON object with engine, input_file, condition_name, water_density,
+ *                    temperature, aqueous_pressure, porosity, volume and saturation.
+ * @return Success reply holding the problem metadata, or an error reply.
+ *
+ * The metadata holds the primary, mineral, gas and aqueous kinetic names, which give
+ * the order of the snapshot vectors, and the engine's temperature_dependent,
+ * pressure_dependent and porosity_update functionality flags.
+ */
+static cJSON* SetupEngineProcessSession(SimulationEngineSession* simulation_session,
+                                        const cJSON* request)
+{
+  const char* engine_name = EngineProcessJsonToString(request, "engine");
+  const char* input_file = EngineProcessJsonToString(request, "input_file");
+  const char* condition_name = EngineProcessJsonToString(request, "condition_name");
+  AlquimiaState* state = &simulation_session->data.state;
+  AlquimiaProperties* properties = &simulation_session->data.properties;
+  if (simulation_session->setup_complete)
+    return EngineProcessError("setup", -1, "Already set up");
+
+  if (!engine_name || !input_file || !condition_name || strlen(condition_name) > 255 ||
+      !JsonToNumber(request, "water_density", &state->water_density) ||
       !JsonToNumber(request, "temperature", &state->temperature) ||
-      !JsonToNumber(request, "pressure", &state->aqueous_pressure) ||
+      !JsonToNumber(request, "aqueous_pressure", &state->aqueous_pressure) ||
       !JsonToNumber(request, "porosity", &simulation_session->porosity) ||
-      !JsonToNumber(request, "volume", &props->volume) ||
-      !JsonToNumber(request, "saturation", &props->saturation))
-  {
-    return Error("setup", -1, "Missing or invalid setup parameters");
+      !JsonToNumber(request, "volume", &properties->volume) ||
+      !JsonToNumber(request, "saturation", &properties->saturation)) {
+    return EngineProcessError("setup", -1, "Missing or invalid setup parameters");
   }
   if (state->water_density <= 0 || state->temperature <= -273.15 ||
       state->aqueous_pressure <= 0 || simulation_session->porosity <= 0 ||
-      simulation_session->porosity > 1 || props->volume <= 0 ||
-      props->saturation <= 0 || props->saturation > 1)
-  {
-    return Error("setup", -1, "Physical parameters outside supported range");
+      simulation_session->porosity > 1 || properties->volume <= 0 ||
+      properties->saturation <= 0 || properties->saturation > 1) {
+    return EngineProcessError("setup", -1, "Physical parameters outside supported range");
   }
   simulation_session->temperature = state->temperature;
 
-  // Reading access
-  if (access(chem_input_file, R_OK) != 0)
-    return Error("setup", -1, "Input file is not readable");
-  
-  // Set up the Alquimia interface
-  CreateAlquimiaInterface(chem_engine, &simulation_session->interface, &simulation_session->status);
+  if (access(input_file, R_OK) != 0)
+    return EngineProcessError("setup", -1, "Input file is not readable");
+
+  CreateAlquimiaInterface(engine_name, &simulation_session->interface,
+                          &simulation_session->status);
   if (simulation_session->status.error)
-    return EngineError(simulation_session, "setup");
+    return FailEngineProcessSession(simulation_session, "setup");
   simulation_session->is_onnx = AlquimiaCaseInsensitiveStringCompare(
-      chem_engine, kAlquimiaStringOnnx);
+      engine_name, kAlquimiaStringOnnx);
   simulation_session->interface.Setup(
-    chem_input_file,
+    input_file,
     true,
     &simulation_session->data.engine_state,
     &simulation_session->data.sizes,
@@ -348,88 +307,69 @@ static cJSON* Setup(SimulationEngineSession* simulation_session, const cJSON* re
     &simulation_session->status
   );
   if (simulation_session->status.error)
-    return EngineError(simulation_session, "setup");
+    return FailEngineProcessSession(simulation_session, "setup");
   simulation_session->setup_complete = true;
-  if (simulation_session->data.sizes.num_primary <= 0) 
-  {
+  if (simulation_session->data.sizes.num_primary <= 0) {
     simulation_session->failed = true;
-    return Error("setup", -1, "This engine process requires aqueous primary species");
+    return EngineProcessError("setup", -1,
+                              "This engine process requires aqueous primary species");
   }
 
-  // Allocate memory for Alquimia data
   AllocateAlquimiaData(&simulation_session->data);
   simulation_session->allocated = true;
 
-  // Initial condition
-  AllocateAlquimiaGeochemicalCondition((int)strlen(cond_name), 0, 0,
+  AllocateAlquimiaGeochemicalCondition((int)strlen(condition_name), 0, 0,
                                        &simulation_session->condition);
-  strcpy(simulation_session->condition.name, cond_name);
+  strcpy(simulation_session->condition.name, condition_name);
 
   state->porosity = simulation_session->porosity;
 
-  // Metadata
   simulation_session->interface.GetProblemMetaData(&simulation_session->data.engine_state,
-                                        &simulation_session->data.meta_data,
-                                        &simulation_session->status);
-  if (simulation_session->status.error) 
-    return EngineError(simulation_session, "setup");
+                                                   &simulation_session->data.meta_data,
+                                                   &simulation_session->status);
+  if (simulation_session->status.error)
+    return FailEngineProcessSession(simulation_session, "setup");
 
-  // JSON assemblage
   cJSON* result = cJSON_CreateObject();
-  AlquimiaProblemMetaData* meta = &simulation_session->data.meta_data;
-  cJSON_AddItemToObject(result, "primary_species", cJSON_CreateStringArray(
-      (const char* const*)meta->primary_names.data, meta->primary_names.size));
-  cJSON_AddItemToObject(result, "minerals", meta->mineral_names.size ?
-      cJSON_CreateStringArray((const char* const*)meta->mineral_names.data,
-                              meta->mineral_names.size) : cJSON_CreateArray());
-  cJSON_AddItemToObject(result, "gases", meta->gas_names.size ?
-      cJSON_CreateStringArray((const char* const*)meta->gas_names.data,
-                              meta->gas_names.size) : cJSON_CreateArray());
-  cJSON_AddItemToObject(result, "aqueous_kinetics", meta->aqueous_kinetic_names.size ?
-      cJSON_CreateStringArray((const char* const*)meta->aqueous_kinetic_names.data,
-                              meta->aqueous_kinetic_names.size) : cJSON_CreateArray());
+  AlquimiaProblemMetaData* meta_data = &simulation_session->data.meta_data;
+  AddAlquimiaVectorStringToJson(result, "primary_names", &meta_data->primary_names);
+  AddAlquimiaVectorStringToJson(result, "mineral_names", &meta_data->mineral_names);
+  AddAlquimiaVectorStringToJson(result, "gas_names", &meta_data->gas_names);
+  AddAlquimiaVectorStringToJson(result, "aqueous_kinetic_names",
+                                &meta_data->aqueous_kinetic_names);
   // Settings the engine declares it responds to; fixed after Setup
   AlquimiaEngineFunctionality* functionality = &simulation_session->data.functionality;
   cJSON* functionality_object = cJSON_AddObjectToObject(result, "functionality");
-  cJSON_AddBoolToObject(functionality_object, "temperature_dependent", functionality->temperature_dependent);
-  cJSON_AddBoolToObject(functionality_object, "pressure_dependent", functionality->pressure_dependent);
-  cJSON_AddBoolToObject(functionality_object, "porosity_update", functionality->porosity_update);
+  cJSON_AddBoolToObject(functionality_object, "temperature_dependent",
+                        functionality->temperature_dependent);
+  cJSON_AddBoolToObject(functionality_object, "pressure_dependent",
+                        functionality->pressure_dependent);
+  cJSON_AddBoolToObject(functionality_object, "porosity_update",
+                        functionality->porosity_update);
   // Only engine output is returned; snapshot vectors use AlquimiaState units
   // (alquimia_containers.h), which the MCP server describes to clients.
-  return Success(result);
+  return EngineProcessSuccess(result);
 }
 
-/**
- * @brief Main event dispatcher and state machine for the simulation engine.
- * @param[in,out] simulation_session The active simulation session managing engine state.
- * @param[in] request The parsed JSON request containing the target "operation".
- * @return Newly allocated cJSON root object representing the operation result or error.
- *
- * Routes incoming operations ("setup", "initialize", "react", "get_results") while enforcing
- * strict lifecycle sequencing (setup -> initialize -> react). Implements a fall-through 
- * optimization: successful "initialize" and "react" commands automatically compute auxiliary 
- * output and yield a state snapshot, minimizing IPC overhead by avoiding separate polling requests.
- */
-cJSON* Execute(SimulationEngineSession* simulation_session, const cJSON* request) {
-  // Extract operation
-  const char* operation = JsonToString(request, "operation");
-  if (!operation) 
-    return Error("request", -1, "Missing operation");
-  if (simulation_session->failed) 
-    return Error(operation, -1, "Simulation engine session failed; close and start a new engine process");
+cJSON* ExecuteEngineProcessRequest(SimulationEngineSession* simulation_session,
+                                   const cJSON* request)
+{
+  const char* operation = EngineProcessJsonToString(request, "operation");
+  if (!operation)
+    return EngineProcessError("request", -1, "Missing operation");
+  if (simulation_session->failed)
+    return EngineProcessError(operation, -1,
+        "Simulation engine session failed; close and start a new engine process");
 
-  // Setup the Alquimia interface
-  if (strcmp(operation, "setup") == 0) 
-    return Setup(simulation_session, request);
-  if (!simulation_session->setup_complete) 
-    return Error(operation, -1, "Call setup first");
-  
-  // Initialize the condition
-  if (strcmp(operation, "initialize") == 0) 
-  {
+  if (strcmp(operation, "setup") == 0)
+    return SetupEngineProcessSession(simulation_session, request);
+  if (!simulation_session->setup_complete)
+    return EngineProcessError(operation, -1, "Call setup first");
+
+  if (strcmp(operation, "initialize") == 0) {
     if (simulation_session->initialized)
-      return Error(operation, -1, "Already initialized");
-    
+      return EngineProcessError(operation, -1, "Already initialized");
+
     simulation_session->interface.ProcessCondition(
       &simulation_session->data.engine_state,
       &simulation_session->condition,
@@ -439,36 +379,32 @@ cJSON* Execute(SimulationEngineSession* simulation_session, const cJSON* request
       &simulation_session->status
     );
     if (simulation_session->status.error)
-      return EngineError(simulation_session, operation);
+      return FailEngineProcessSession(simulation_session, operation);
     simulation_session->initialized = true;
-  }
-  else if (strcmp(operation, "react") == 0) 
-  {
+  } else if (strcmp(operation, "react") == 0) {
     double dt;
     int max_steps;
     if (!simulation_session->initialized)
-      return Error(operation, -1, "Call initialize first");
-    
+      return EngineProcessError(operation, -1, "Call initialize first");
+
     // Reject every invalid value before the loop, leaving the session usable
     if (!JsonToNumber(request, "dt", &dt) || dt <= 0)
-      return Error(operation, -1, "dt must be a finite, positive number of seconds");
-    if (!JsonToPositiveInt(request, "max_steps", kMaxReactSteps, &max_steps))
-    {
+      return EngineProcessError(operation, -1, "dt must be a finite, positive number of seconds");
+    if (!JsonToPositiveInt(request, "max_steps", kMaxReactSteps, &max_steps)) {
       char message[128];
       snprintf(message, sizeof(message), "max_steps must be an integer from 1 to %d",
                kMaxReactSteps);
-      return Error(operation, -1, message);
+      return EngineProcessError(operation, -1, message);
     }
     // A dt too small to change time would loop without advancing it
     if (simulation_session->time + dt == simulation_session->time ||
         !isfinite(simulation_session->time + dt * max_steps))
-      return Error(operation, -1, "dt is too small or too large to advance the simulation time");
+      return EngineProcessError(operation, -1,
+                                "dt is too small or too large to advance the simulation time");
     if (max_steps > INT_MAX - simulation_session->total_steps)
-      return Error(operation, -1, "Session step count would overflow");
-    
-    // Reaction loop
-    for (int step = 1; step <= max_steps; ++step)
-    {
+      return EngineProcessError(operation, -1, "Session step count would overflow");
+
+    for (int step = 1; step <= max_steps; ++step) {
       simulation_session->status.converged = false;
       simulation_session->interface.ReactionStepOperatorSplit(
         &simulation_session->data.engine_state,
@@ -480,64 +416,46 @@ cJSON* Execute(SimulationEngineSession* simulation_session, const cJSON* request
         &simulation_session->status
       );
       if (simulation_session->status.error)
-        return EngineError(simulation_session, operation);
+        return FailEngineProcessSession(simulation_session, operation);
       // ONNX reports inference failures through status.error and has no solver
       // convergence flag. Chemistry solvers must still explicitly converge.
-      if (!simulation_session->is_onnx && !simulation_session->status.converged)
-      {
+      if (!simulation_session->is_onnx && !simulation_session->status.converged) {
         char message[160];
         simulation_session->failed = true;
         snprintf(message, sizeof(message),
                  "Reaction step %d of %d did not converge; simulation_session cannot be continued",
                  step, max_steps);
-        return Error(operation, -1, message);
+        return EngineProcessError(operation, -1, message);
       }
       simulation_session->time += dt;
       ++simulation_session->total_steps;
       // The final step's refresh is shared with initialize below
       if (step < max_steps && !RefreshAuxiliaryOutput(simulation_session))
-        return EngineError(simulation_session, operation);
+        return FailEngineProcessSession(simulation_session, operation);
     }
-  }
-  else if (strcmp(operation, "get_results") == 0) 
-  {
+  } else if (strcmp(operation, "get_results") == 0) {
     if (!simulation_session->initialized)
-      return Error(operation, -1, "Call initialize first");
-    return Snapshot(simulation_session, operation);
-  }
-  else 
-  {
-    return Error(operation, -1, "Unknown operation");
+      return EngineProcessError(operation, -1, "Call initialize first");
+    return CreateEngineProcessSnapshot(simulation_session, operation);
+  } else {
+    return EngineProcessError(operation, -1, "Unknown operation");
   }
 
-  // Fetch auxiliary data
   if (!RefreshAuxiliaryOutput(simulation_session))
-    return EngineError(simulation_session, operation);
-  return Snapshot(simulation_session, operation);
+    return FailEngineProcessSession(simulation_session, operation);
+  return CreateEngineProcessSnapshot(simulation_session, operation);
 }
 
-/**
- * @brief Safely tears down the simulation session and releases allocated memory.
- * @param[in,out] simulation_session The active session to clean up and destroy.
- * @return Error code from the underlying engine's shutdown process, or 0 on success.
- *
- * Conditionally invokes the native engine shutdown only if setup was fully completed, 
- * preventing segmentation faults from corrupted or partially initialized states. 
- * Frees all internal Alquimia data buffers and condition structures if they were allocated.
- */
-int Cleanup(SimulationEngineSession* simulation_session) 
+int EngineProcessCleanup(SimulationEngineSession* simulation_session)
 {
   int error = 0;
-  if (simulation_session->setup_complete) 
-  {
+  if (simulation_session->setup_complete) {
     simulation_session->status.error = 0;
-    simulation_session->interface.Shutdown(&simulation_session->data.engine_state, &simulation_session->status);
+    simulation_session->interface.Shutdown(&simulation_session->data.engine_state,
+                                           &simulation_session->status);
     error = simulation_session->status.error;
   }
-  /* A failed native Setup may leave an unusable pointer; process exit reclaims
-   * such partial engine allocations instead of calling Shutdown on them. */
-  if (simulation_session->allocated) 
-  {
+  if (simulation_session->allocated) {
     FreeAlquimiaGeochemicalCondition(&simulation_session->condition);
     FreeAlquimiaData(&simulation_session->data);
   }

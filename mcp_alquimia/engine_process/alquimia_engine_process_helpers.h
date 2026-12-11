@@ -35,61 +35,90 @@
 #include "cjson/cJSON.h"
 
 /**
- * @brief Context and state manager for a single geochemical simulation session.
+ * @brief State of one engine process: the Alquimia engine and its lifecycle.
  *
- * This structure encapsulates the complete lifecycle of the Alquimia engine,
- * managing memory allocations, physical state vectors, error tracking, and execution
- * progression. It acts as the central state machine for the JSON-RPC dispatcher.
+ * The JSON request dispatcher reads and advances this state machine.
  */
 typedef struct {
-  
-  /* --- Core Engine Components --- */
+  /* Alquimia engine, its data and the initial condition */
   AlquimiaInterface interface;
   AlquimiaData data;
   AlquimiaEngineStatus status;
   AlquimiaGeochemicalCondition condition;
 
-  /* --- Lifecycle State Machine Flags --- */
-  // Alquimia interface setup
+  /* Lifecycle: interface set up, data allocated, condition processed, session failed */
   bool setup_complete;
-
-  // Allocate Alquimia data (Alquimia State...)
-  bool allocated; 
-
-  // Process condition
+  bool allocated;
   bool initialized;
-
-  // Error
   bool failed;
-
-  // ONNX inference has neither auxiliary pH nor iterative convergence.
+  /* ONNX inference has neither auxiliary pH nor iterative convergence */
   bool is_onnx;
 
-  /* --- Simulation Physics & Tracking --- */
+  /* Setup porosity and temperature [degC]. ProcessCondition overwrites both in
+   * data.state (PFLOTRAN resets 25 degC, CrunchFlow uses the input condition's
+   * temperature), so they are restored before every GetAuxiliaryOutput, as
+   * BatchChemDriver does for porosity. */
   double porosity;
-  // Setup temperature in degrees Celsius; engines reset it from their inputs
   double temperature;
+  
+  /* Simulation time [s] and reaction steps completed since initialization */
   double time;
-  // Reaction steps completed since initialization
   int total_steps;
 } SimulationEngineSession;
 
-/* Creates an error reply; the caller owns the returned JSON tree. */
-cJSON* Error(const char* operation, int error_code, const char* message);
+/**
+ * @brief Creates an error reply: {"success": false, "error": {operation, code, message}}.
+ * @param[in] operation Lifecycle phase or request that failed.
+ * @param[in] error_code Numeric status from the failing subsystem, or -1.
+ * @param[in] message Human-readable reason.
+ * @return New JSON tree owned by the caller (usually freed by EngineProcessSend()),
+ *         or NULL on allocation failure.
+ */
+cJSON* EngineProcessError(const char* operation, int error_code, const char* message);
 
-/* Creates a success reply, taking ownership of result. */
-cJSON* Success(cJSON* result);
+/**
+ * @brief Creates a success reply: {"success": true, "result": result}.
+ * @param[in] result Payload; the returned tree takes ownership of it.
+ * @return New JSON tree owned by the caller (usually freed by EngineProcessSend()).
+ */
+cJSON* EngineProcessSuccess(cJSON* result);
 
-/* Sends and frees reply, returning true if writing and flushing succeed. */
-bool Send(FILE* response, cJSON* reply);
+/**
+ * @brief Writes a reply as one JSON line and flushes the stream.
+ * @param[in,out] response Reply stream.
+ * @param[in] reply JSON tree; always freed, whether or not sending succeeds.
+ * @return True only if serializing, writing and flushing all succeed.
+ */
+bool EngineProcessSend(FILE* response, cJSON* reply);
 
-/* Returns a non-empty string owned by object, or NULL for an invalid field. */
-const char* JsonToString(const cJSON* object, const char* key);
+/**
+ * @brief Reads a non-empty string field with a case-sensitive key.
+ * @param[in] object JSON object to read; may be NULL.
+ * @param[in] key Field name.
+ * @return String owned by object, or NULL if the field is missing, not a string or empty.
+ */
+const char* EngineProcessJsonToString(const cJSON* object, const char* key);
 
-/* Dispatches a request and returns a reply owned by the caller. */
-cJSON* Execute(SimulationEngineSession* simulation_session, const cJSON* request);
+/**
+ * @brief Dispatches one request ("setup", "initialize", "react", "get_results").
+ * @param[in,out] simulation_session Session the request acts on.
+ * @param[in] request Parsed JSON object holding "operation" and its arguments.
+ * @return Reply owned by the caller.
+ *
+ * Enforces the order setup -> initialize -> react. A successful initialize or react
+ * returns a state snapshot, so no separate get_results request is needed.
+ */
+cJSON* ExecuteEngineProcessRequest(SimulationEngineSession* simulation_session,
+                                   const cJSON* request);
 
-/* Shuts down the engine and frees session data; returns the shutdown error. */
-int Cleanup(SimulationEngineSession* simulation_session);
+/**
+ * @brief Shuts down the engine and frees the session's Alquimia data.
+ * @param[in,out] simulation_session Session to tear down.
+ * @return The engine's shutdown error code, or 0.
+ *
+ * Shutdown runs only after a completed setup; a failed native Setup may leave an
+ * unusable engine pointer, which process exit reclaims instead.
+ */
+int EngineProcessCleanup(SimulationEngineSession* simulation_session);
 
 #endif /* MCP_ALQUIMIA_ENGINE_PROCESS_HELPERS_H_ */

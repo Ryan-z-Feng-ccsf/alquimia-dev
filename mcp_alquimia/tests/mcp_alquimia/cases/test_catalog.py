@@ -90,12 +90,12 @@ def test_stage_case_copies_input_and_databases(tmp_path):
         tmp_path,
         CASE.inputs[0],
         tmp_path / "runs",
-        SetupRequest(pressure=2e5)
+        SetupRequest(aqueous_pressure=2e5)
     )
     assert warnings == []
     assert sorted(path.name for path in (tmp_path / "runs").iterdir()) == ["case.in", "x.dbs"]
     assert setup["engine"] == CRUNCHFLOW and setup["input_file"] == "case.in"
-    assert setup["pressure"] == 2e5 and setup["density"] == 997.16
+    assert setup["aqueous_pressure"] == 2e5 and setup["water_density"] == 997.16
 
 
 def test_atypical_physical_settings_warn_and_impossible_ones_are_rejected(tmp_path):
@@ -105,10 +105,10 @@ def test_atypical_physical_settings_warn_and_impossible_ones_are_rejected(tmp_pa
         tmp_path,
         CASE.inputs[0],
         tmp_path / "runs",
-        SetupRequest(temperature=150.0, density=1200.0)
+        SetupRequest(temperature=150.0, water_density=1200.0)
     )
     assert len(warnings) == 2
-    assert "temperature 150 degC is above 100" in warnings[0] and "density 1200" in warnings[1]
+    assert "temperature 150 degC is above 100" in warnings[0] and "water_density 1200" in warnings[1]
     for temperature in (-1.0, 301.0):
         with pytest.raises(ValidationError):
             SetupRequest(temperature=temperature)
@@ -158,18 +158,18 @@ def test_chemistry_summary_agrees_across_engines(repository_root):
 @pytest.mark.parametrize("request_body", [
     {"input_file": "x"},    # Not in the field
     {"engine": ONNX}, # Not in the field
-    {"density": True},
-    {"density": "heavy"},
-    {"density": float("nan")},
-    {"density": float("inf")},
-    {"density": 0},
+    {"water_density": True},
+    {"water_density": "heavy"},
+    {"water_density": float("nan")},
+    {"water_density": float("inf")},
+    {"water_density": 0},
     {"porosity": 1.5},
     {"saturation": 0},
     {"temperature": -273.15},
-    {"pressure": -1},
-    {"initial_condition": ""},
-    {"initial_condition": "x" * 256},
-    {"initial_condition": 1},
+    {"aqueous_pressure": -1},
+    {"condition_name": ""},
+    {"condition_name": "x" * 256},
+    {"condition_name": 1},
     {"dt": 5.0},    # Belongs to TimeConfigRequest
     {"max_steps": 2},
     {"chemistry": {"aqueous": {"Ca++": "1 mol/kg"}}},  # Numbers only, no units
@@ -187,21 +187,21 @@ def test_invalid_requests_are_rejected(request_body):
 
 def test_request_defaults_fill_what_was_not_set():
     """Unset fields keep the request defaults, and the setup is JSON serializable."""
-    request = SetupRequest.model_validate({"initial_condition": "INITIAL", "porosity": 1})
+    request = SetupRequest.model_validate({"condition_name": "INITIAL", "porosity": 1})
     setup = build_setup(CASE.inputs[0], request)
     assert setup == {
         "engine": CRUNCHFLOW,
         "input_file": "case.in",
-        "initial_condition": "INITIAL",
-        "density": 997.16,
+        "condition_name": "INITIAL",
+        "water_density": 997.16,
         "porosity": 1,
         "temperature": 25.0,
-        "pressure": 101325.0,
+        "aqueous_pressure": 101325.0,
         "volume": 1.0,
         "saturation": 1.0
     }
     # Only what the client set is recorded as its request
-    assert request.model_dump(exclude_unset=True) == {"initial_condition": "INITIAL", "porosity": 1}
+    assert request.model_dump(exclude_unset=True) == {"condition_name": "INITIAL", "porosity": 1}
     json.dumps(setup, allow_nan=False)
     assert build_setup(CASE.inputs[0]) == build_setup(CASE.inputs[0], SetupRequest())
 
@@ -209,7 +209,7 @@ def test_request_defaults_fill_what_was_not_set():
 def test_unknown_initial_condition_is_rejected():
     """Only conditions the input defines can be requested; the error lists them."""
     with pytest.raises(ValueError, match="valid: initial"):
-        build_setup(CASE.inputs[0], SetupRequest(initial_condition="driver_ic"))
+        build_setup(CASE.inputs[0], SetupRequest(condition_name="driver_ic"))
 
 
 @pytest.mark.parametrize("time_config", [

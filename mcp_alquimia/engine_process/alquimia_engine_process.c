@@ -25,40 +25,18 @@
 ** and to permit others to do so.
 */
 
-/* **************************************************************************** 
-**
-** MCP Alquimia simulation wrapper
-**
-** Authors: 
-**        Zhuolei Feng, Sergi Molins
-**
-** Notes:
-**
-**  * Persistent Alquimia engine process. Protocol replies use a dedicated file descriptor (fd);
-**  * engine stdout/stderr belong to the caller's log, never the protocol stream. 
-**  @file alquimia_engine_process.c
-**  @brief IPC protocol and execution lifecycle for the computational engine.
-**
-**  Communication Protocol Specification:
-**  - Architecture: Line-delimited JSON (NDJSON) over standard stream channels.
-**  - Inbound Stream (stdin):
-**     * Requests are read line-by-line via fgets() with an upper bound buffer (e.g., 16 KB).
-**     * Each request payload MUST be a single-line, unformatted JSON object strictly
-**       terminated by a newline ('\n'). Multi-line JSON formatting within a single request
-**       is prohibited to prevent stream fragmentation and parsing deadlocks.
-**  - Outbound Stream (response-fd):
-**     * Responses are emitted via a dedicated file descriptor encapsulated by fdopen().
-**     * Structured replies are serialized using cJSON_PrintUnformatted() to ensure compact,
-**       single-line emission followed by an explicit trailing newline ('\n').
-**     * Each frame execution forces an immediate fflush() to bypass C runtime buffering
-**       and deliver prompt notifications to the parent process.
-**  - Error Handling & Wire Invariants:
-**     * Payloads lacking a terminating newline within the line buffer capacity trigger
-**       an immediate request error and cycle termination.
-**     * Enforces case-sensitive key lookups and strict null-terminated JSON validations.
-**
-** **************************************************************************** 
-*/
+/**
+ * @file alquimia_engine_process.c
+ * @brief Persistent Alquimia engine process for the MCP server.
+ *
+ * Authors: Zhuolei Feng, Sergi Molins
+ *
+ * Protocol: line-delimited JSON. Each request is one JSON object on one stdin line
+ * of at most 16 KB, ending in a newline; a longer or unterminated line ends the
+ * process with an error reply. Each reply is one unformatted JSON line written to
+ * the file descriptor given by --response-fd and flushed at once. Engine
+ * stdout/stderr go to the caller's log, never to the reply stream.
+ */
 
 #define _POSIX_C_SOURCE 200809L
 #include <errno.h>
@@ -74,9 +52,8 @@
 
 int main(int argc, char** argv)
 {
-  // Open a different pipeline other than stdin, stdout, stderr
-  if (argc != 3 || strcmp(argv[1], "--response-fd") != 0)
-  {
+  // Replies use their own descriptor so engine output on stdout cannot corrupt them
+  if (argc != 3 || strcmp(argv[1], "--response-fd") != 0) {
     fprintf(stderr, "Usage: alquimia_engine_process --response-fd FD\n");
     return EXIT_FAILURE;
   }
@@ -92,20 +69,18 @@ int main(int argc, char** argv)
     return EXIT_FAILURE;
   int exit_code = EXIT_SUCCESS;
 
-// Initialize
 #if ALQUIMIA_NEED_PETSC
-  // Ignore CLI command 
+  // PETSc must not parse this process's command line
   PetscErrorCode petsc_error = PetscInitializeNoArguments();
-  if (petsc_error)
-  {
-    Send(response, Error("startup", (int)petsc_error, "PETSc initialization failed"));
+  if (petsc_error) {
+    EngineProcessSend(response, EngineProcessError("startup", (int)petsc_error,
+                                                   "PETSc initialization failed"));
     fclose(response);
     return EXIT_FAILURE;
   }
   PetscInitializeFortran();
 #endif
 
-  // Initialize
   SimulationEngineSession simulation_session = {0};
   AllocateAlquimiaEngineStatus(&simulation_session.status);
 
@@ -114,45 +89,37 @@ int main(int argc, char** argv)
   // Parse the JSON request from Python Process （16KB)
   char line[16384];
 
-  if (!Send(response, Success(cJSON_CreateString("ready")))) 
+  if (!EngineProcessSend(response, EngineProcessSuccess(cJSON_CreateString("ready"))))
     exit_code = EXIT_FAILURE;
 
-  // Read the input from the Python process
-  while (!exit_code && fgets(line, sizeof(line), stdin)) 
-  {
-    // Ensure complete JSON
+  while (!exit_code && fgets(line, sizeof(line), stdin)) {
     if (!strchr(line, '\n')) {
-      Send(response, Error("request", -1, "Request is too long or not newline terminated"));
+      EngineProcessSend(response, EngineProcessError(
+          "request", -1, "Request is too long or not newline terminated"));
       exit_code = EXIT_FAILURE;
       break;
     }
-
+    
     // Parse JSON to cJSON object
     cJSON* request = cJSON_ParseWithOpts(line, NULL, true);
-
-    const char* operation = JsonToString(request, "operation");
-
-    // Closing
-    if (operation && strcmp(operation, "close") == 0) 
-    {
+    const char* operation = EngineProcessJsonToString(request, "operation");
+    if (operation && strcmp(operation, "close") == 0) {
       closing = true;
       cJSON_Delete(request);
       break;
     }
 
-    // Initialize the engine or initialize the process condition or Run the simulation
-    cJSON* reply = cJSON_IsObject(request) ? Execute(&simulation_session, request) :
-        Error("request", -1, "Expected a JSON object");
+    cJSON* reply = cJSON_IsObject(request) ?
+        ExecuteEngineProcessRequest(&simulation_session, request) :
+        EngineProcessError("request", -1, "Expected a JSON object");
     cJSON_Delete(request);
 
-    // Send the simulation results
-    if (!Send(response, reply))
+    if (!EngineProcessSend(response, reply))
       exit_code = EXIT_FAILURE;
   }
 
-  // Clean up
-  int shutdown_error = Cleanup(&simulation_session);
-  if (shutdown_error) 
+  int shutdown_error = EngineProcessCleanup(&simulation_session);
+  if (shutdown_error)
     exit_code = EXIT_FAILURE;
   FreeAlquimiaEngineStatus(&simulation_session.status);
 
@@ -161,9 +128,9 @@ int main(int argc, char** argv)
     exit_code = EXIT_FAILURE;
 #endif
 
-  if (closing && !Send(response, exit_code ?
-      Error("close", -1, "Native shutdown/finalization failed; see engine log") :
-      Success(cJSON_CreateString("closed")))) 
+  if (closing && !EngineProcessSend(response, exit_code ?
+      EngineProcessError("close", -1, "Native shutdown/finalization failed; see engine log") :
+      EngineProcessSuccess(cJSON_CreateString("closed"))))
     exit_code = EXIT_FAILURE;
   fclose(response);
   return exit_code;

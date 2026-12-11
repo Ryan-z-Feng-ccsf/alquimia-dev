@@ -26,8 +26,8 @@ class FakeEngineProcess:
         if self.fail_operation == operation:
             raise EngineProcessError(f"{operation} failed; log: {self.run_dir}/engine_output.log")
         if operation == "setup":
-            return {"primary_species": ["H"], "minerals": [], "gases": [],
-                    "aqueous_kinetics": []}
+            return {"primary_names": ["H"], "mineral_names": [], "gas_names": [],
+                    "aqueous_kinetic_names": []}
         if operation == "react":
             previous = self.time
             time.sleep(0.01)

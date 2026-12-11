@@ -17,10 +17,10 @@ from mcp_alquimia.utils.units import RESPONSE_UNITS
 from shared_test_data import CALCITE_SHORT
 
 METADATA = {
-    "primary_species": ["H+", "HCO3-", "Ca++"],
-    "minerals": ["Calcite"],
-    "gases": [],
-    "aqueous_kinetics": [],
+    "primary_names": ["H+", "HCO3-", "Ca++"],
+    "mineral_names": ["Calcite"],
+    "gas_names": [],
+    "aqueous_kinetic_names": [],
 }
 # PFLOTRAN calcite-vf after one day; saturation index is Q/K on this engine.
 RAW = {
@@ -44,7 +44,7 @@ RAW = {
     "time": 4320000,
     "total_steps": 50,
     "pH": 5.613082397032818,
-    "temperature_celsius": 25,
+    "temperature": 25,
     "porosity": 0.5,
 }
 
@@ -87,7 +87,7 @@ def test_provided_zero_is_kept():
 
 def test_unprovided_field_is_null_with_reason_not_zero():
     """An engine that sizes but never fills a vector gets null and a reason."""
-    metadata = {**METADATA, "aqueous_kinetics": ["A(aq) <-> B(aq)"]}
+    metadata = {**METADATA, "aqueous_kinetic_names": ["A(aq) <-> B(aq)"]}
     state = shape_metadata({**RAW, "aqueous_kinetic_rate": [0.0]}, metadata, PFLOTRAN)
     assert state["aqueous_kinetic_rate"] is None
     assert (
@@ -98,7 +98,7 @@ def test_unprovided_field_is_null_with_reason_not_zero():
 
 def test_gases_are_named_when_the_engine_reports_them():
     """Gas partial pressures are keyed by gas name; no gases means no key."""
-    metadata = {**METADATA, "gases": ["CO2(g)"]}
+    metadata = {**METADATA, "gas_names": ["CO2(g)"]}
     state = shape_metadata(
         {**RAW, "gas_partial_pressure": [4.91170224084299e-06]}, metadata, CRUNCHFLOW
     )
@@ -123,7 +123,7 @@ def test_onnx_has_null_ph_and_auxiliary_with_reasons():
             "mineral_volume_fraction",
             "time",
             "total_steps",
-            "temperature_celsius",
+            "temperature",
             "porosity",
         )
     }
@@ -162,7 +162,7 @@ def test_empty_groups_are_omitted():
         "mineral_saturation_index": [],
         "mineral_reaction_rate": [],
     }
-    state = shape_metadata(raw, {**METADATA, "minerals": []}, PFLOTRAN)
+    state = shape_metadata(raw, {**METADATA, "mineral_names": []}, PFLOTRAN)
     assert set(state) == {"pH", "temperature", "porosity", "aqueous_total"}
 
 
@@ -240,8 +240,8 @@ def test_setup_response_hides_engine_internals_and_sends_units():
             "setup": {
                 "engine": PFLOTRAN,
                 "input_file": "/runs/abc/calcite-short-pflotran.in",
-                "initial_condition": "initial",
-                "density": 997.16,
+                "condition_name": "initial",
+                "water_density": 997.16,
                 "temperature": 25.0,
             },
             "time_config": {"dt": 86400.0, "max_steps": 10},
@@ -253,7 +253,7 @@ def test_setup_response_hides_engine_internals_and_sends_units():
         "session_id": "abc",
         "case": CALCITE_SHORT,
         "engine": PFLOTRAN,
-        "settings": {"density": 997.16, "temperature": 25.0},
+        "settings": {"water_density": 997.16, "temperature": 25.0},
         "time_config": {"dt": 86400.0, "max_steps": 10},
         "units": RESPONSE_UNITS,
         "state": shape_metadata(RAW, METADATA, PFLOTRAN),
@@ -277,7 +277,7 @@ def test_setup_response_sends_warnings_only_when_present():
 
 def test_speciation_is_keyed_and_skips_defined_zeros():
     """Free ions and gammas are keyed by species; PFLOTRAN immobile zeros are left out."""
-    metadata = {**METADATA, "primary_species": ["H+", "HCO3-", "Ca++", ">SiteOH"]}
+    metadata = {**METADATA, "primary_names": ["H+", "HCO3-", "Ca++", ">SiteOH"]}
     raw = {
         **RAW,
         "total_mobile": RAW["total_mobile"] + [0.0],

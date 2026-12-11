@@ -55,7 +55,7 @@ def _condition(engine_input: EngineInput, request: SetupRequest | None) -> str:
         ValueError: The requested condition is not defined by the input.
     """
     condition_name = (
-        request.initial_condition if request and request.initial_condition else None
+        request.condition_name if request and request.condition_name else None
     )
     if condition_name is None:
         return engine_input.conditions[0]
@@ -75,9 +75,9 @@ def build_setup(
     Args:
         engine_input: The engine and input to set up.
         request: Optional validated settings; its defaults apply when omitted.
-            Physical settings are density (kg/m^3), porosity, temperature (degC),
-            pressure (Pa), volume (m^3) and saturation; initial_condition names a
-            condition in the input.
+            Physical settings are water_density (kg/m^3), porosity, temperature
+            (degC), aqueous_pressure (Pa), volume (m^3) and saturation;
+            condition_name names a condition in the input.
 
     Returns:
         The engine, input file name, initial condition, and the six numeric settings.
@@ -89,7 +89,7 @@ def build_setup(
     return {
         "engine": engine_input.engine,
         "input_file": Path(engine_input.input_file).name,
-        "initial_condition": _condition(engine_input, request),
+        "condition_name": _condition(engine_input, request),
         **request.physical(),
     }
 
@@ -111,7 +111,7 @@ def get_chemistry(repository: str | Path, spec: CaseSpec, engine: str) -> dict[s
             absolute_input_path(repository, engine_input),
             engine_input.engine,
             engine_input.conditions[0],
-            SetupRequest().density,
+            SetupRequest().water_density,
         ),
     }
 
@@ -156,9 +156,9 @@ def stage_case(
         warnings += patch_chemistry(
             run_dir / setup["input_file"],
             engine_input.engine,
-            setup["initial_condition"],
+            setup["condition_name"],
             request.chemistry or ChemistryRequest(),
-            setup["density"],
+            setup["water_density"],
             setup["porosity"],
         )
     return setup, warnings

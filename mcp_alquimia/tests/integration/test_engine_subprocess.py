@@ -37,13 +37,13 @@ def test_matches_original_driver(
     assert len(history) == engine_case.max_steps + 1
     assert result["final"] == history[-1]
     assert set(result["metadata"]) == {
-        "primary_species", "minerals", "gases", "aqueous_kinetics", "functionality"
+        "primary_names", "mineral_names", "gas_names", "aqueous_kinetic_names", "functionality"
     }
     # Compare original driver with the subprocess results
     assert_history_matches_driver(result, baseline)
 
     if engine_case.name == "onnx-ex8":
-        assert result["metadata"]["minerals"] == []
+        assert result["metadata"]["mineral_names"] == []
         assert all(row["pH"] is None for row in history)
         # ONNX fills no auxiliary output, so the engine process sends none
         assert "mineral_saturation_index" not in history[-1]
@@ -63,9 +63,9 @@ def test_matches_original_driver(
             assert history[0]["pH"] != history[-1]["pH"]
         # Auxiliary output is sized by the problem metadata
         final = history[-1]
-        assert len(final["mineral_saturation_index"]) == len(result["metadata"]["minerals"])
+        assert len(final["mineral_saturation_index"]) == len(result["metadata"]["mineral_names"])
         assert len(final["primary_free_ion_concentration"]) == len(
-            result["metadata"]["primary_species"]
+            result["metadata"]["primary_names"]
         )
     assert json.loads((run_dir / "simulation_results.json").read_text()) == result
 
@@ -120,7 +120,7 @@ def test_looped_react_matches_single_steps(engine_process_executable, staged_eng
 def test_unknown_condition_shuts_down(engine_process_executable, staged_engine_case):
     """Preserve initialization errors and shut down every engine cleanly."""
     run_dir, setup = staged_engine_case
-    setup["initial_condition"] = "missing_condition"
+    setup["condition_name"] = "missing_condition"
     with AlquimiaEngineProcess(engine_process_executable, run_dir) as process:
         process.request("setup", **setup)
         with pytest.raises(EngineCommandError, match="missing_condition") as caught:
@@ -154,11 +154,11 @@ def test_protocol_errors_shutdown(
         assert process.process.poll() == 0
 
 
-# One value per bound that the C Setup() range check rejects.
+# One value per bound that SetupEngineProcessSession() rejects.
 OUT_OF_RANGE_SETUP = [
-    pytest.param("density", 0.0, id="zero-density"),
+    pytest.param("water_density", 0.0, id="zero-density"),
     pytest.param("temperature", -300.0, id="below-absolute-zero"),
-    pytest.param("pressure", 0.0, id="zero-pressure"),
+    pytest.param("aqueous_pressure", 0.0, id="zero-pressure"),
     pytest.param("porosity", 0.0, id="zero-porosity"),
     pytest.param("porosity", 1.5, id="porosity-above-one"),
     pytest.param("volume", 0.0, id="zero-volume"),
@@ -175,7 +175,7 @@ def test_setup_ranges_rejected_by_c_are_rejected_by_setup_request(
     field,
     value
     ):
-    """C Setup() re-checks physical ranges; SetupRequest must be at least as strict.
+    """C SetupEngineProcessSession() re-checks physical ranges; SetupRequest must be at least as strict.
 
     Each value is sent straight to the engine process, bypassing pydantic, and must
     also fail SetupRequest validation. C only rejects temperatures at or below

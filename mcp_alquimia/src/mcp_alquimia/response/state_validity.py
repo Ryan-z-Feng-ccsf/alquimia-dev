@@ -27,9 +27,9 @@ SIGNED_TOTAL_COMPONENTS = frozenset({"H+", "OH-", "e-", "O2(aq)", "H2(aq)"})
 
 # Response group, raw vector and metadata names of values that cannot be negative.
 _NONNEGATIVE_GROUPS = (
-    ("immobile_total", "total_immobile", "primary_species"),
-    ("mineral_volume_fraction", "mineral_volume_fraction", "minerals"),
-    ("gas_partial_pressure", "gas_partial_pressure", "gases"),
+    ("immobile_total", "total_immobile", "primary_names"),
+    ("mineral_volume_fraction", "mineral_volume_fraction", "mineral_names"),
+    ("gas_partial_pressure", "gas_partial_pressure", "gas_names"),
 )
 
 
@@ -50,7 +50,7 @@ def state_warnings(
 
     Args:
         raw: Engine snapshot (positional vectors in the engine's own scales).
-        metadata: Setup metadata; primary_species, minerals and gases name the
+        metadata: Setup metadata; primary_names, mineral_names and gas_names name the
             vectors.
         engine: Engine name as list_cases gives it.
 
@@ -59,8 +59,8 @@ def state_warnings(
         empty when the state looks consistent.
     """
     warnings = []
-    primary_names = metadata.get("primary_species", [])
-    mineral_names = metadata.get("minerals", [])
+    primary_names = metadata.get("primary_names", [])
+    mineral_names = metadata.get("mineral_names", [])
     total_mobile = raw.get("total_mobile") or []
     auxiliary = normalize_auxiliary(raw, engine)
 

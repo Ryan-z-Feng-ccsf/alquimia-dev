@@ -31,10 +31,13 @@ def run_original_driver(engine_case, repository, executable, run_dir):
     # The driver must see the same physical state and time stepping as the engine process
     config["simulation"]["timestep"] = repr(engine_case.spec.dt)
     config["simulation"]["max_steps"] = str(engine_case.spec.max_steps)
-    for section, keys in (("state", ("density", "porosity", "temperature", "pressure")),
-                          ("material", ("volume", "saturation"))):
-        for key in keys:
-            config[section][key] = repr(setup[key])
+    # BatchChemDriver config key and setup key
+    for section, keys in (("state", (("density", "water_density"), ("porosity", "porosity"),
+                                     ("temperature", "temperature"),
+                                     ("pressure", "aqueous_pressure"))),
+                          ("material", (("volume", "volume"), ("saturation", "saturation")))):
+        for config_key, setup_key in keys:
+            config[section][config_key] = repr(setup[setup_key])
     config["output"] = {"type": "python", "filename": "batch_chem_output.py"}
     # Write the config file
     with (run_dir / "batch_chem.cfg").open("w") as stream:
@@ -64,9 +67,9 @@ def assert_history_matches_driver(result, baseline):
     history = result["history"]
     assert [row["time"] for row in history] == baseline["time"]
     for field, names, key in [
-        ("total_mobile", result["metadata"]["primary_species"], "total_mobile"),
+        ("total_mobile", result["metadata"]["primary_names"], "total_mobile"),
         ("total_immobile", range(len(history[0]["total_immobile"])), "total_immobile"),
-        ("mineral_volume_fraction", result["metadata"]["minerals"], "mineral_volume_fractions"),
+        ("mineral_volume_fraction", result["metadata"]["mineral_names"], "mineral_volume_fractions"),
     ]:
         for index, name in enumerate(names):
             assert [row[field][index] for row in history] == pytest.approx(

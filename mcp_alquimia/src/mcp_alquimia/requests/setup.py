@@ -9,17 +9,17 @@ from .coercion import lenient_float, strip_name_quotes
 # Ranges mirror the native checks in engine_process/alquimia_engine_process_helpers.c,
 # so a bad request is rejected before any process starts. Temperature is stricter:
 # the thermodynamic databases tabulate log K only from 0 to 300 degC.
-Density = Annotated[lenient_float(gt=0), Field(description="Water density in kg/m^3.")]
+WaterDensity = Annotated[lenient_float(gt=0), Field(description="Water density in kg/m^3.")]
 Porosity = Annotated[
     lenient_float(gt=0, le=1), Field(description="Porosity, dimensionless, in (0, 1].")]
 Temperature = Annotated[
     lenient_float(ge=0, le=300),
     Field(description="Temperature in degrees Celsius, in the databases' 0-300 range.")]
-Pressure = Annotated[lenient_float(gt=0), Field(description="Aqueous pressure in Pa.")]
+AqueousPressure = Annotated[lenient_float(gt=0), Field(description="Aqueous pressure in Pa.")]
 Volume = Annotated[lenient_float(gt=0), Field(description="Material volume in m^3.")]
 Saturation = Annotated[
     lenient_float(gt=0, le=1), Field(description="Water saturation, dimensionless, in (0, 1].")]
-InitialCondition = Annotated[
+ConditionName = Annotated[
     str,
     Field(
         min_length=1,
@@ -97,19 +97,19 @@ class SetupRequest(BaseModel):
     # Reject unknown fields and disable automatic type conversion
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    density: Density = 997.16
+    water_density: WaterDensity = 997.16
     porosity: Porosity = 0.5
     temperature: Temperature = 25.0
-    pressure: Pressure = 101325.0
+    aqueous_pressure: AqueousPressure = 101325.0
     volume: Volume = 1.0
     saturation: Saturation = 1.0
     # TODO: future extension (API)
-    initial_condition: InitialCondition | None = None
+    condition_name: ConditionName | None = None
     chemistry: ChemistryRequest | None = None
 
     def physical(self) -> dict[str, float]:
         """The six physical settings sent to the engine, defaults included."""
-        return self.model_dump(exclude={"initial_condition", "chemistry"})
+        return self.model_dump(exclude={"condition_name", "chemistry"})
 
     def physical_warnings(self) -> list[str]:
         """Warnings for the requested physical settings that are allowed but atypical."""
@@ -119,14 +119,14 @@ class SetupRequest(BaseModel):
                 f"temperature {self.temperature:g} degC is above {BOILING_POINT:g} degC; the "
                 "engines treat water as liquid and do not check boiling.")
         low, high = TYPICAL_DENSITY
-        if not low <= self.density <= high:
+        if not low <= self.water_density <= high:
             warnings.append(
-                f"density {self.density:g} kg/m^3 is outside the typical {low:g}-{high:g} "
-                "of water and brines; concentrations are converted with it.")
+                f"water_density {self.water_density:g} kg/m^3 is outside the typical "
+                f"{low:g}-{high:g} of water and brines; concentrations are converted with it.")
         return warnings
 
     def functionality_warning(self, functionality: dict[str, bool]) -> list[str]:
-        """Warnings for physical settings  the client set that the engine declares it ignores.
+        """Warnings for physical settings the client set that the engine declares it ignores.
 
         Args:
             functionality: The engine's Alquimia functionality flags from setup.
@@ -134,7 +134,7 @@ class SetupRequest(BaseModel):
         warnings = []
         for setting, flag, value in (
             ("temperature", "temperature_dependent", f"{self.temperature:g} degC"),
-            ("pressure", "pressure_dependent", f"{self.pressure:g} Pa"),
+            ("aqueous_pressure", "pressure_dependent", f"{self.aqueous_pressure:g} Pa"),
         ):
             if setting in self.model_fields_set and functionality.get(flag) is False:
                 warnings.append(

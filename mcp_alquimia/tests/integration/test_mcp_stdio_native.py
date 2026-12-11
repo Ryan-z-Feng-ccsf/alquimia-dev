@@ -90,7 +90,7 @@ async def test_stdio_native_reports_false_functionality_flags(
     """State shows only the engine functionality flags that are false; setup warns when a
     setting the client changed is one the engine ignores."""
     parameters = server_parameters(repository_root, engine_process_executable, tmp_path)
-    request = {"temperature": 15.0, "pressure": 2e5}
+    request = {"temperature": 15.0, "aqueous_pressure": 2e5}
     async with Client(parameters, read_timeout_seconds=30) as client:
         setup = payload(await client.call_tool(
             "setup", {"case": case, "engine": engine, "request": request}
