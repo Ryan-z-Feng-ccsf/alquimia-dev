@@ -40,10 +40,23 @@
  * The JSON request dispatcher reads and advances this state machine.
  */
 typedef struct {
-  /* Alquimia engine, its data and the initial condition */
+  /* Alquimia engine and the opaque engine state it owns */
   AlquimiaInterface interface;
-  AlquimiaData data;
+  void* engine_state;
   AlquimiaEngineStatus status;
+
+  /* Set by Setup */
+  AlquimiaSizes sizes;
+  AlquimiaEngineFunctionality functionality;
+
+  /* Allocated from sizes after Setup */
+  AlquimiaState state;
+  AlquimiaProperties properties;
+  AlquimiaAuxiliaryData aux_data;
+  AlquimiaProblemMetaData meta_data;
+  AlquimiaAuxiliaryOutputData aux_output;
+
+  /* Initial condition */
   AlquimiaGeochemicalCondition condition;
 
   /* Lifecycle: interface set up, data allocated, condition processed, session failed */
@@ -55,7 +68,7 @@ typedef struct {
   bool is_onnx;
 
   /* Setup porosity and temperature [degC]. ProcessCondition overwrites both in
-   * data.state (PFLOTRAN resets 25 degC, CrunchFlow uses the input condition's
+   * state (PFLOTRAN resets 25 degC, CrunchFlow uses the input condition's
    * temperature), so they are restored before every GetAuxiliaryOutput, as
    * BatchChemDriver does for porosity. */
   double porosity;

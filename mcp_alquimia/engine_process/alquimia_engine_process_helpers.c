@@ -143,14 +143,14 @@ static cJSON* FailEngineProcessSession(SimulationEngineSession* simulation_sessi
  */
 static bool RefreshAuxiliaryOutput(SimulationEngineSession* simulation_session)
 {
-  simulation_session->data.state.porosity = simulation_session->porosity;
-  simulation_session->data.state.temperature = simulation_session->temperature;
+  simulation_session->state.porosity = simulation_session->porosity;
+  simulation_session->state.temperature = simulation_session->temperature;
   simulation_session->interface.GetAuxiliaryOutput(
-    &simulation_session->data.engine_state,
-    &simulation_session->data.properties,
-    &simulation_session->data.state,
-    &simulation_session->data.aux_data,
-    &simulation_session->data.aux_output,
+    &simulation_session->engine_state,
+    &simulation_session->properties,
+    &simulation_session->state,
+    &simulation_session->aux_data,
+    &simulation_session->aux_output,
     &simulation_session->status
   );
   return !simulation_session->status.error;
@@ -197,8 +197,8 @@ static bool AddAlquimiaVectorDoubleToJson(cJSON* result, const char* key,
 static cJSON* CreateEngineProcessSnapshot(SimulationEngineSession* simulation_session,
                                           const char* operation)
 {
-  AlquimiaState* state = &simulation_session->data.state;
-  AlquimiaAuxiliaryOutputData* output = &simulation_session->data.aux_output;
+  AlquimiaState* state = &simulation_session->state;
+  AlquimiaAuxiliaryOutputData* output = &simulation_session->aux_output;
   cJSON* result = cJSON_CreateObject();
   if ((!simulation_session->is_onnx && !isfinite(output->pH)) ||
       !isfinite(state->temperature) ||
@@ -267,8 +267,8 @@ static cJSON* SetupEngineProcessSession(SimulationEngineSession* simulation_sess
   const char* engine_name = EngineProcessJsonToString(request, "engine");
   const char* input_file = EngineProcessJsonToString(request, "input_file");
   const char* condition_name = EngineProcessJsonToString(request, "condition_name");
-  AlquimiaState* state = &simulation_session->data.state;
-  AlquimiaProperties* properties = &simulation_session->data.properties;
+  AlquimiaState* state = &simulation_session->state;
+  AlquimiaProperties* properties = &simulation_session->properties;
   if (simulation_session->setup_complete)
     return EngineProcessError("setup", -1, "Already set up");
 
@@ -301,21 +301,26 @@ static cJSON* SetupEngineProcessSession(SimulationEngineSession* simulation_sess
   simulation_session->interface.Setup(
     input_file,
     true,
-    &simulation_session->data.engine_state,
-    &simulation_session->data.sizes,
-    &simulation_session->data.functionality,
+    &simulation_session->engine_state,
+    &simulation_session->sizes,
+    &simulation_session->functionality,
     &simulation_session->status
   );
   if (simulation_session->status.error)
     return FailEngineProcessSession(simulation_session, "setup");
   simulation_session->setup_complete = true;
-  if (simulation_session->data.sizes.num_primary <= 0) {
+  if (simulation_session->sizes.num_primary <= 0) {
     simulation_session->failed = true;
     return EngineProcessError("setup", -1,
                               "This engine process requires aqueous primary species");
   }
 
-  AllocateAlquimiaData(&simulation_session->data);
+  AlquimiaSizes* sizes = &simulation_session->sizes;
+  AllocateAlquimiaState(sizes, &simulation_session->state);
+  AllocateAlquimiaProperties(sizes, &simulation_session->properties);
+  AllocateAlquimiaAuxiliaryData(sizes, &simulation_session->aux_data);
+  AllocateAlquimiaProblemMetaData(sizes, &simulation_session->meta_data);
+  AllocateAlquimiaAuxiliaryOutputData(sizes, &simulation_session->aux_output);
   simulation_session->allocated = true;
 
   AllocateAlquimiaGeochemicalCondition((int)strlen(condition_name), 0, 0,
@@ -324,21 +329,21 @@ static cJSON* SetupEngineProcessSession(SimulationEngineSession* simulation_sess
 
   state->porosity = simulation_session->porosity;
 
-  simulation_session->interface.GetProblemMetaData(&simulation_session->data.engine_state,
-                                                   &simulation_session->data.meta_data,
+  simulation_session->interface.GetProblemMetaData(&simulation_session->engine_state,
+                                                   &simulation_session->meta_data,
                                                    &simulation_session->status);
   if (simulation_session->status.error)
     return FailEngineProcessSession(simulation_session, "setup");
 
   cJSON* result = cJSON_CreateObject();
-  AlquimiaProblemMetaData* meta_data = &simulation_session->data.meta_data;
+  AlquimiaProblemMetaData* meta_data = &simulation_session->meta_data;
   AddAlquimiaVectorStringToJson(result, "primary_names", &meta_data->primary_names);
   AddAlquimiaVectorStringToJson(result, "mineral_names", &meta_data->mineral_names);
   AddAlquimiaVectorStringToJson(result, "gas_names", &meta_data->gas_names);
   AddAlquimiaVectorStringToJson(result, "aqueous_kinetic_names",
                                 &meta_data->aqueous_kinetic_names);
   // Settings the engine declares it responds to; fixed after Setup
-  AlquimiaEngineFunctionality* functionality = &simulation_session->data.functionality;
+  AlquimiaEngineFunctionality* functionality = &simulation_session->functionality;
   cJSON* functionality_object = cJSON_AddObjectToObject(result, "functionality");
   cJSON_AddBoolToObject(functionality_object, "temperature_dependent",
                         functionality->temperature_dependent);
@@ -371,11 +376,11 @@ cJSON* ExecuteEngineProcessRequest(SimulationEngineSession* simulation_session,
       return EngineProcessError(operation, -1, "Already initialized");
 
     simulation_session->interface.ProcessCondition(
-      &simulation_session->data.engine_state,
+      &simulation_session->engine_state,
       &simulation_session->condition,
-      &simulation_session->data.properties,
-      &simulation_session->data.state,
-      &simulation_session->data.aux_data,
+      &simulation_session->properties,
+      &simulation_session->state,
+      &simulation_session->aux_data,
       &simulation_session->status
     );
     if (simulation_session->status.error)
@@ -407,11 +412,11 @@ cJSON* ExecuteEngineProcessRequest(SimulationEngineSession* simulation_session,
     for (int step = 1; step <= max_steps; ++step) {
       simulation_session->status.converged = false;
       simulation_session->interface.ReactionStepOperatorSplit(
-        &simulation_session->data.engine_state,
+        &simulation_session->engine_state,
         dt,
-        &simulation_session->data.properties,
-        &simulation_session->data.state,
-        &simulation_session->data.aux_data,
+        &simulation_session->properties,
+        &simulation_session->state,
+        &simulation_session->aux_data,
         -999,
         &simulation_session->status
       );
@@ -447,13 +452,17 @@ int EngineProcessCleanup(SimulationEngineSession* simulation_session)
   int error = 0;
   if (simulation_session->setup_complete) {
     simulation_session->status.error = 0;
-    simulation_session->interface.Shutdown(&simulation_session->data.engine_state,
+    simulation_session->interface.Shutdown(&simulation_session->engine_state,
                                            &simulation_session->status);
     error = simulation_session->status.error;
   }
   if (simulation_session->allocated) {
     FreeAlquimiaGeochemicalCondition(&simulation_session->condition);
-    FreeAlquimiaData(&simulation_session->data);
+    FreeAlquimiaState(&simulation_session->state);
+    FreeAlquimiaProperties(&simulation_session->properties);
+    FreeAlquimiaAuxiliaryData(&simulation_session->aux_data);
+    FreeAlquimiaProblemMetaData(&simulation_session->meta_data);
+    FreeAlquimiaAuxiliaryOutputData(&simulation_session->aux_output);
   }
   return error;
 }
