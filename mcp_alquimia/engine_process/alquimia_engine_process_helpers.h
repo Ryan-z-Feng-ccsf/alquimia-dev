@@ -100,13 +100,13 @@ bool EngineProcessSend(FILE* response, cJSON* reply);
 const char* EngineProcessJsonToString(const cJSON* object, const char* key);
 
 /**
- * @brief Dispatches one request ("setup", "initialize", "react", "get_results").
+ * @brief Dispatches one request ("setup", "initialize", "react").
  * @param[in,out] simulation_session Session the request acts on.
  * @param[in] request Parsed JSON object holding "operation" and its arguments.
  * @return Reply owned by the caller.
  *
  * Enforces the order setup -> initialize -> react. A successful initialize or react
- * returns a state snapshot, so no separate get_results request is needed.
+ * returns a state snapshot.
  */
 cJSON* ExecuteEngineProcessRequest(SimulationEngineSession* simulation_session,
                                    const cJSON* request);

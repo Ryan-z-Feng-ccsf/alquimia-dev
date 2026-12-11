@@ -40,7 +40,7 @@ simulation/engine_client.py  AlquimiaEngineProcess   one JSON line per request o
   ▼
 engine_process/alquimia_engine_process.c             C process, one per session
 engine_process/alquimia_engine_process_helpers.c     ExecuteEngineProcessRequest() dispatches
-  │    operations: setup, initialize, react {dt, max_steps}, get_results, close
+  │    operations: setup, initialize, react {dt, max_steps}, close
   ▼
 alquimia/ (CreateAlquimiaInterface, ReactionStepOperatorSplit, GetAuxiliaryOutput)
   ▼
@@ -68,7 +68,7 @@ One JSON object per line with an `operation`. Keys use Alquimia names.
 - **`setup`:** `engine`, `input_file`, `condition_name`, `water_density`, `temperature`,
   `aqueous_pressure`, `porosity`, `volume`, `saturation` (built by `cases/catalog.py`
   `build_setup` from `SetupRequest`, whose fields have the same names).
-- **`react`:** `dt`, `max_steps`. `initialize`, `get_results` and `close` take no arguments.
+- **`react`:** `dt`, `max_steps`. `initialize` and `close` take no arguments.
 
 ### C reply (engine process → Python)
 Every reply is `{"success": true, "result": …}` or
@@ -77,7 +77,7 @@ Every reply is `{"success": true, "result": …}` or
 - **`setup` result:** `primary_names`, `mineral_names`, `gas_names`,
   `aqueous_kinetic_names` (name lists; they fix the order of every vector) and `functionality`
   `{temperature_dependent, pressure_dependent, porosity_update}`.
-- **Snapshot** (`initialize`, `react`, `get_results`): `time`, `total_steps`, `pH`,
+- **Snapshot** (`initialize`, `react`): `time`, `total_steps`, `pH`,
   `temperature`, `porosity`, plus these vectors:
   - `total_mobile`, `total_immobile` and `mineral_volume_fraction`, from `AlquimiaState`;
   - `mineral_saturation_index`, `mineral_reaction_rate`, `gas_partial_pressure`,

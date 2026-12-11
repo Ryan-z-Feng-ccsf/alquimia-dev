@@ -70,5 +70,5 @@ def test_timeout_and_crash_are_reaped(failing_engine_process_executable, tmp_pat
     with AlquimiaEngineProcess(failing_engine_process_executable, tmp_path, timeout=5) as engine_process:
         engine_process.timeout = 0.1
         with pytest.raises(EngineProcessError, match=message):
-            engine_process.request("get_results")
+            engine_process.request("initialize")
         assert engine_process.process.poll() is not None

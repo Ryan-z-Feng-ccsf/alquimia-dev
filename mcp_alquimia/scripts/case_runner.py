@@ -77,12 +77,11 @@ def run_case(
             # One step per request keeps every step in the history
             for _ in range(max_steps):
                 history.append(engine_process.request("react", dt=dt, max_steps=1))
-            final = engine_process.request("get_results")
         result = {
             "case": request["case"],
             "metadata": metadata,
             "history": history,
-            "final": final
+            "final": history[-1]
         }
         (run_dir / "simulation_results.json").write_text(
             json.dumps(result, indent=2, allow_nan=False) + "\n"

@@ -433,10 +433,6 @@ cJSON* ExecuteEngineProcessRequest(SimulationEngineSession* simulation_session,
       if (step < max_steps && !RefreshAuxiliaryOutput(simulation_session))
         return FailEngineProcessSession(simulation_session, operation);
     }
-  } else if (strcmp(operation, "get_results") == 0) {
-    if (!simulation_session->initialized)
-      return EngineProcessError(operation, -1, "Call initialize first");
-    return CreateEngineProcessSnapshot(simulation_session, operation);
   } else {
     return EngineProcessError(operation, -1, "Unknown operation");
   }

@@ -91,7 +91,6 @@ def test_persistent_reactions_and_initialization_only(
         first = process.request("react", dt=2, max_steps=1)
         final = process.request("react", dt=3, max_steps=1)
         assert (initial["time"], first["time"], final["time"], final["total_steps"]) == (0, 2, 5, 2)
-        assert final == process.request("get_results")
         if engine_case.name == "pflotran-calcite":
             assert final["total_mobile"][2] > initial["total_mobile"][2]
     assert process.process.returncode == 0
