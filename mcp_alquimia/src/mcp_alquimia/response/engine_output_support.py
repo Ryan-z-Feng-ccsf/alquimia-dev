@@ -127,10 +127,12 @@ def defined_zero_species_indices(raw: dict[str, Any], engine: str) -> set[int]:
     """
     if engine != PFLOTRAN:
         return set()
-    free_ion = raw.get("primary_free_ion_concentration") or []
-    gamma = raw.get("primary_activity_coeff") or []
+    primary_free_ion_concentration = raw.get("primary_free_ion_concentration") or []
+    primary_activity_coeff = raw.get("primary_activity_coeff") or []
     return {
         index
-        for index, (free, coeff) in enumerate(zip(free_ion, gamma))
-        if free == 0 and coeff == 0
+        for index, (free_ion, activity_coeff) in enumerate(
+            zip(primary_free_ion_concentration, primary_activity_coeff)
+        )
+        if free_ion == 0 and activity_coeff == 0
     }

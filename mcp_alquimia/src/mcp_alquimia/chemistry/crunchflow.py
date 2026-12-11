@@ -13,7 +13,7 @@ _CRUNCH_UNITS = {"mol/kg": 1.0, "mmol/kg": 1e3, "umol/kg": 1e6, "micromol/kg": 1
 
 
 def read_crunchflow(
-    document: InputDocument, condition: str, density: float
+    document: InputDocument, condition_name: str, water_density: float
 ) -> Chemistry:
     """
     Read a CrunchFlow Condition and the -rate options of its MINERALS block.
@@ -26,9 +26,9 @@ def read_crunchflow(
 
     Args:
         document (InputDocument): The parsed CrunchFlow input document tree.
-        condition (str): The name of the CONDITION block to extract (e.g., "initial").
-        density (float): Water density in kg/m^3, converting the condition's
-                         mol/kg (molality) to the mol/L standard.
+        condition_name (str): The name of the CONDITION block to extract (e.g., "initial").
+        water_density (float): Water density in kg/m^3, converting the condition's
+            mol/kg (molality) to the mol/L standard.
 
     Returns:
         Chemistry: An engine-independent object representing the chemical state.
@@ -56,7 +56,7 @@ def read_crunchflow(
         ... END
         ... '''
         >>> doc = InputDocument(text, engine="CrunchFlow")
-        >>> chem = read_crunchflow(doc, "initial", density=1000.0)
+        >>> chem = read_crunchflow(doc, "initial", water_density=1000.0)
         
         # pH is mapped to H+ constraint
         >>> chem.aqueous["H+"].constraint
@@ -84,9 +84,9 @@ def read_crunchflow(
     """
     
     # Find "CONDITION" child block
-    block = document.root.find("CONDITION", condition)
+    block = document.root.find("CONDITION", condition_name)
     if block is None:
-        raise ValueError(f"No Condition {condition!r} in the CrunchFlow input")
+        raise ValueError(f"No Condition {condition_name!r} in the CrunchFlow input")
     
     # Find "PRIMARY_SPECIES" child block
     primary_block = document.root.find("PRIMARY_SPECIES")
@@ -109,9 +109,9 @@ def read_crunchflow(
         if unit_line and len(unit_line.tokens) > 1
         else "mol/kg"
     )
-    # input value = mol/L / (density [kg/L]) * unit scale
+    # input value = mol/L / (water_density [kg/L]) * unit scale
     unit_scale = _CRUNCH_UNITS.get(unit)
-    concentration_factor = unit_scale * molar_to_molal_factor(density) if unit_scale else None
+    concentration_factor = unit_scale * molar_to_molal_factor(water_density) if unit_scale else None
     
     # Within CONDITION block
     # Parse the primary species and mineral

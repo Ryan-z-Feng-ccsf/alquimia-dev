@@ -24,24 +24,26 @@ from .model import Chemistry, Field
 from .pflotran import read_pflotran
 from .value_limits import check_aqueous, check_rate, check_solid_volume
 
-def read_document(document: InputDocument, condition: str, density: float) -> Chemistry:
+def read_document(
+    document: InputDocument, condition_name: str, water_density: float
+) -> Chemistry:
     """Read one condition's editable chemistry from a parsed input.
 
     Args:
         document: Parsed PFLOTRAN or CrunchFlow input tree.
-        condition: Constraint (PFLOTRAN) or Condition (CrunchFlow) name.
-        density: Water density in kg/m^3, converting CrunchFlow's mol/kg to mol/L.
+        condition_name: Constraint (PFLOTRAN) or Condition (CrunchFlow) name.
+        water_density: Water density in kg/m^3, converting CrunchFlow's mol/kg to mol/L.
 
     Raises:
         ValueError: The input does not define the condition.
     """
     if document.engine == PFLOTRAN:
-        return read_pflotran(document, condition)
-    return read_crunchflow(document, condition, density)
+        return read_pflotran(document, condition_name)
+    return read_crunchflow(document, condition_name, water_density)
 
 
 def read_chemistry(
-    path: Path, engine: str, condition: str, density: float
+    path: Path, engine: str, condition_name: str, water_density: float
 ) -> dict[str, Any]:
     """Summarize an input's initial chemistry in engine-independent units (see utils.units.CHEMISTRY_UNITS).
 
@@ -50,16 +52,16 @@ def read_chemistry(
         OSError: The input cannot be read.
     """
     return read_document(
-        InputDocument.read(path, engine), condition, density
+        InputDocument.read(path, engine), condition_name, water_density
     ).describe()
 
 
 def patch_chemistry(
     path: Path,
     engine: str,
-    condition: str,
+    condition_name: str,
     changes: ChemistryRequest,
-    density: float,
+    water_density: float,
     porosity: float,
 ) -> list[str]:
     """Write new constraint values, mineral amounts and rates into an input file.
@@ -71,7 +73,7 @@ def patch_chemistry(
     Args:
         path: Input to rewrite in place; pass the staged copy, never a benchmark.
         engine: PFloTran or CrunchFlow.
-        condition: Name of the condition to change.
+        condition_name: Name of the condition to change.
         changes: Validated values in engine-independent units (see utils.units.CHEMISTRY_UNITS). (e.g. 
             ChemistryRequest(
                 aqueous={"Ca++": 2.5e-3},
@@ -80,7 +82,7 @@ def patch_chemistry(
             )
             )
         
-        density: Water density in kg/m^3 of the run, for CrunchFlow's mol/kg.
+        water_density: Water density in kg/m^3 of the run, for CrunchFlow's mol/kg.
         porosity: Porosity of the run; with the mineral volume fractions it must
             not exceed the bulk volume.
 
@@ -97,7 +99,7 @@ def patch_chemistry(
     # Parse .in file
     document = InputDocument.read(path, engine)
     # Read parsed tree
-    chemistry = read_document(document, condition, density)
+    chemistry = read_document(document, condition_name, water_density)
     # Message queue
     edits = []
     warnings = []
@@ -129,7 +131,7 @@ def patch_chemistry(
             valid = ", ".join(entries) or "none"
             raise ValueError(
                 f"{engine} input {Path(path).name} has no {kind} {name!r} in condition "
-                f"{condition!r}; valid: {valid}"
+                f"{condition_name!r}; valid: {valid}"
             )
         return entries[name]
 

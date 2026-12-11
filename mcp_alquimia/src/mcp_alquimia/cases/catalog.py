@@ -54,17 +54,17 @@ def _condition(engine_input: EngineInput, request: SetupRequest | None) -> str:
     Raises:
         ValueError: The requested condition is not defined by the input.
     """
-    condition = (
+    condition_name = (
         request.initial_condition if request and request.initial_condition else None
     )
-    if condition is None:
+    if condition_name is None:
         return engine_input.conditions[0]
-    if condition.lower() not in (name.lower() for name in engine_input.conditions):
+    if condition_name.lower() not in (name.lower() for name in engine_input.conditions):
         raise ValueError(
-            f"Unknown initial condition {condition!r} for {engine_input.engine}; "
+            f"Unknown initial condition {condition_name!r} for {engine_input.engine}; "
             f"valid: {', '.join(engine_input.conditions)}"
         )
-    return condition
+    return condition_name
 
 
 def build_setup(

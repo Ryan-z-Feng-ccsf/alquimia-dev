@@ -86,4 +86,44 @@ Each line: pitfall → where it is explained · the test that guards it.
 
 ## MCP naming
 
-Client-facing JSON keys whose names differ from Alquimia's (filled in step 4).
+Client-facing JSON keys whose names differ from Alquimia's (`alquimia/alquimia_containers.h`).
+They stay as they are because the eval scorer and clients read them. Python internals use the
+Alquimia names. Keys not listed match Alquimia (`porosity`, `temperature`, `volume`,
+`saturation`, `pH`, `mineral_volume_fraction`, `mineral_saturation_index`,
+`gas_partial_pressure`, `aqueous_kinetic_rate`, the functionality flags) or have no Alquimia
+counterpart (`time`, `dt`, `steps`, `total_steps`, `session_id`).
+
+| Client key | Alquimia name | Where |
+|---|---|---|
+| `density` | `AlquimiaState.water_density` | setup request, setup `settings`, `units` |
+| `pressure` | `AlquimiaState.aqueous_pressure` | setup request, setup `settings`, `units` |
+| `initial_condition` | `AlquimiaGeochemicalCondition.name` | setup request |
+| `aqueous.<name>` | `AlquimiaAqueousConstraint` (`primary_species_name`) | get_chemistry, `chemistry` request |
+| `aqueous.<name>.constraint` | `AlquimiaAqueousConstraint.constraint_type` | get_chemistry |
+| `aqueous.<name>.associated` | `AlquimiaAqueousConstraint.associated_species` | get_chemistry |
+| `minerals.<name>` | `AlquimiaMineralConstraint` (`mineral_name`) | get_chemistry, `chemistry` request |
+| `minerals.<name>.surface_area` | `AlquimiaMineralConstraint.specific_surface_area` | get_chemistry, `chemistry` request |
+| `rates.<name>` | `AlquimiaProperties.mineral_rate_cnst` | get_chemistry, `chemistry` request |
+| `aqueous_total` | `AlquimiaState.total_mobile` | setup and react `state` |
+| `immobile_total` | `AlquimiaState.total_immobile` | setup and react `state` |
+| `mineral_rate` | `AlquimiaAuxiliaryOutputData.mineral_reaction_rate` | setup and react `state` |
+| `free_ion_concentration` | `AlquimiaAuxiliaryOutputData.primary_free_ion_concentration` | get_speciation |
+| `activity_coefficient` | `AlquimiaAuxiliaryOutputData.primary_activity_coeff` | get_speciation |
+
+### Engine process wire (until step 5)
+
+JSON keys between Python and the C engine process that do not use Alquimia names yet. When you
+rename one, change both ends.
+
+| Wire key | Alquimia name | Written | Read |
+|---|---|---|---|
+| `primary_species` (setup result) | `primary_names` | `engine_process/alquimia_engine_process_helpers.c:380` | `response/contract.py` `_NAMED_GROUPS`, `shape_speciation`; `response/state_validity.py` `_NONNEGATIVE_GROUPS`, `state_warnings` |
+| `minerals` (setup result) | `mineral_names` | `alquimia_engine_process_helpers.c:382` | `response/contract.py` `_NAMED_GROUPS`, `_AUXILIARY_GROUPS`; `response/state_validity.py` `_NONNEGATIVE_GROUPS`, `state_warnings` |
+| `gases` (setup result) | `gas_names` | `alquimia_engine_process_helpers.c:385` | `response/contract.py` `_AUXILIARY_GROUPS`; `response/state_validity.py` `_NONNEGATIVE_GROUPS` |
+| `aqueous_kinetics` (setup result) | `aqueous_kinetic_names` | `alquimia_engine_process_helpers.c:388` | `response/contract.py` `_AUXILIARY_GROUPS` |
+| `temperature_celsius` (snapshot) | `temperature` | `alquimia_engine_process_helpers.c:285` | `response/contract.py` `_PHYSICAL_FIELDS` |
+| `density` (setup request) | `water_density` | `cases/catalog.py` `build_setup` (`SetupRequest.physical`) | `alquimia_engine_process_helpers.c:314` |
+| `pressure` (setup request) | `aqueous_pressure` | `cases/catalog.py` `build_setup` (`SetupRequest.physical`) | `alquimia_engine_process_helpers.c:316` |
+| `initial_condition` (setup request) | `condition_name` | `cases/catalog.py` `build_setup` | `alquimia_engine_process_helpers.c:307` |
+
+`tests/fake_engine_process.py` uses the same keys.

@@ -5,7 +5,12 @@ import math
 import pytest
 
 from mcp_alquimia.utils.numerics import format_number, parse_number, round_significant
-from mcp_alquimia.utils.units import CHEMISTRY_UNITS, RESPONSE_UNITS, molar_to_molal_factor
+from mcp_alquimia.utils.units import (
+    CONSTRAINT_UNITS,
+    MINERAL_UNITS,
+    RESPONSE_UNITS,
+    molar_to_molal_factor,
+)
 
 
 @pytest.mark.parametrize(
@@ -44,5 +49,5 @@ def test_molarity_converts_with_the_water_density():
 
 def test_concentrations_share_one_unit():
     """Inputs, get_chemistry and responses report concentrations in the same unit."""
-    assert CHEMISTRY_UNITS["total"] == CHEMISTRY_UNITS["free"] == RESPONSE_UNITS["aqueous_total"]
-    assert CHEMISTRY_UNITS["volume_fraction"] == RESPONSE_UNITS["mineral_volume_fraction"]
+    assert CONSTRAINT_UNITS["total"] == CONSTRAINT_UNITS["free"] == RESPONSE_UNITS["aqueous_total"]
+    assert MINERAL_UNITS["volume_fraction"] == RESPONSE_UNITS["mineral_volume_fraction"]

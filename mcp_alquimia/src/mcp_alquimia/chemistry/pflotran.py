@@ -46,7 +46,7 @@ _PFLOTRAN_RATE_UNITS = {
 }
 
 
-def read_pflotran(document: InputDocument, condition: str) -> Chemistry:
+def read_pflotran(document: InputDocument, condition_name: str) -> Chemistry:
     """
     Read a PFLOTRAN CONSTRAINT and the MINERAL_KINETICS rate constants.
 
@@ -58,7 +58,7 @@ def read_pflotran(document: InputDocument, condition: str) -> Chemistry:
 
     Args:
         document (InputDocument): The parsed PFLOTRAN input document tree.
-        condition (str): The name of the CONSTRAINT block to extract (e.g., "initial").
+        condition_name (str): The name of the CONSTRAINT block to extract (e.g., "initial").
 
     Returns:
         Chemistry: An engine-independent object representing the chemical state.
@@ -102,9 +102,9 @@ def read_pflotran(document: InputDocument, condition: str) -> Chemistry:
         1e-09
     """
     # Find the CONSTRAINT block
-    constraint = document.root.find("CONSTRAINT", condition)
+    constraint = document.root.find("CONSTRAINT", condition_name)
     if constraint is None:
-        raise ValueError(f"No CONSTRAINT {condition!r} in the PFLOTRAN input")
+        raise ValueError(f"No CONSTRAINT {condition_name!r} in the PFLOTRAN input")
     chemistry = Chemistry()
 
     # Find the CONCENTRATIONS block

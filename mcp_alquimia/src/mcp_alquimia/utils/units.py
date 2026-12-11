@@ -8,8 +8,9 @@ stays with each engine's reader in the chemistry package.
 MOLARITY = "mol/L water"  # Alquimia's state unit for total_mobile
 MINERAL_VOLUME_FRACTION = "m^3 mineral/m^3 bulk"
 
-# Units of the chemistry that get_chemistry reports and setup's request.chemistry takes.
-CHEMISTRY_UNITS = {
+# Units of an aqueous constraint's value, keyed by constraint type ("free" is the
+# PFLOTRAN F constraint, not the free-ion output of get_speciation).
+CONSTRAINT_UNITS = {
     # Aqueous concentrations (molarity), matching Alquimia's total_mobile.
     # CrunchFlow's mol/kg is converted with molar_to_molal_factor.
     "total": MOLARITY,                # Total dissolved concentration of a component
@@ -23,16 +24,21 @@ CHEMISTRY_UNITS = {
 
     # Gas phase
     "gas": "bar",                     # Gas partial pressure
-
-    # Solid phase / Mineral properties
-    "volume_fraction": MINERAL_VOLUME_FRACTION,  # Volume of mineral per unit of total bulk volume
-    "surface_area": "m^2 mineral/m^3 bulk",      # Mineral specific surface area per unit of bulk volume
-
-    # Reaction Kinetics
-    "rates": "mol/m^2/s",             # Kinetic reaction rate per unit of mineral surface area
 }
 
-# Units of every field in setup and react responses.
+# Units of the mineral fields and rate constants in get_chemistry and setup's
+# request.chemistry (Alquimia's mineral_volume_fraction,
+# mineral_specific_surface_area and mineral_rate_cnst).
+MINERAL_UNITS = {
+    "volume_fraction": MINERAL_VOLUME_FRACTION,  # Volume of mineral per unit of total bulk volume
+    "surface_area": "m^2 mineral/m^3 bulk",      # Mineral specific surface area per unit of bulk volume
+    "rates": "mol/m^2/s",                        # Kinetic rate constant per unit of mineral surface area
+}
+
+# The units get_chemistry sends: both tables in one map.
+CHEMISTRY_UNITS = {**CONSTRAINT_UNITS, **MINERAL_UNITS}
+
+# Units of every field in setup, react and get_speciation responses.
 RESPONSE_UNITS = {
     "temperature": "degC",
     "density": "kg/m^3",
@@ -52,13 +58,13 @@ RESPONSE_UNITS = {
 }
 
 
-def molar_to_molal_factor(density: float) -> float:
+def molar_to_molal_factor(water_density: float) -> float:
     """Factor converting mol/L water to mol/kg water.
 
     Args:
-        density: Water density in kg/m^3.
+        water_density: Water density in kg/m^3.
 
     Returns:
-        1000 / density, i.e. the litres per kilogram of water.
+        1000 / water_density, i.e. the litres per kilogram of water.
     """
-    return 1000.0 / density
+    return 1000.0 / water_density
