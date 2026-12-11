@@ -14,6 +14,7 @@ from mcp_alquimia.manuals.search import MAX_SECTION_CHARS, ManualIndex
 from mcp_alquimia.server.app import create_server
 from mcp_alquimia.simulation.sessions import SessionManager
 
+pytestmark = pytest.mark.anyio
 
 PFLOTRAN_RST = """\
 =========
@@ -50,10 +51,35 @@ Exchange sites and selectivity coefficients.
 """
 
 
-@pytest.fixture
-def anyio_backend():
-    """Use the asyncio backend supported by the project's installed MCP SDK."""
-    return "asyncio"
+# Section ids the model eval cites; they shift when headings in docs/alquimia are
+# reordered or inserted, so each is pinned to the title it must still carry.
+EVAL_CITED_SECTIONS = {
+    "alquimia/engine-functionality/0": "Alquimia engine functionality",
+    "alquimia/engine-functionality/1":
+        "Alquimia engine functionality > temperature_dependent false: temperature has no effect",
+    "alquimia/engine-functionality/2":
+        "Alquimia engine functionality > pressure_dependent false: pressure has no effect",
+    "alquimia/engine-functionality/3":
+        "Alquimia engine functionality > porosity_update false: porosity stays at the setup value",
+    "alquimia/known-issues/0": "Alquimia known issues",
+    "alquimia/known-issues/3": "Alquimia known issues > Interface behaviour that differs from "
+                               "the Alquimia API > PFLOTRAN returns an unassigned porosity",
+    "alquimia/known-issues/4": "Alquimia known issues > Interface behaviour that differs from "
+                               "the Alquimia API > CrunchFlow reports porosity_update true for "
+                               "constant-porosity inputs",
+    "alquimia/known-issues/5": "Alquimia known issues > Interface behaviour that differs from "
+                               "the Alquimia API > Mineral rates follow temperature when "
+                               "temperature_dependent is false",
+    "alquimia/known-issues/6": "Alquimia known issues > Failures that end a session > A step "
+                               "that does not converge ends the session and loses that react call",
+    "alquimia/known-issues/7": "Alquimia known issues > Failures that end a session > CrunchFlow: "
+                               "a mineral running out is reported as \"did not converge\"",
+    "alquimia/known-issues/11": "Alquimia known issues > Results that look wrong > PFLOTRAN: a "
+                                "total at or below 1e-40 never changes (clamp floor)",
+    "alquimia/known-issues/12": "Alquimia known issues > Results that look wrong > pH is null",
+    "alquimia/known-issues/13": "Alquimia known issues > Results that look wrong > A state field "
+                                "is null",
+}
 
 
 @pytest.fixture(scope="module")
@@ -137,7 +163,6 @@ def test_search_ranks_keyword_sections(index_path):
         manuals.read_section("pflotran/missing/0")
 
 
-@pytest.mark.anyio
 async def test_docs_tools_over_mcp(repository_root, index_path, tmp_path):
     """The tools work without engines, validate arguments, and explain a missing index."""
     manager = SessionManager(repository_root, Path(sys.executable), tmp_path / "runs")
@@ -169,3 +194,18 @@ async def test_docs_tools_over_mcp(repository_root, index_path, tmp_path):
         missing = await client.call_tool("search_docs", {"query": "calcite"})
         assert missing.is_error
         assert "build_manual_index.py" in missing.content[0].text
+
+
+def test_eval_cited_section_ids_keep_their_titles(builder, project_root):
+    """Doc ids are numbered by heading order, so a new or moved heading shifts them.
+
+    The model eval cites these ids, so each must keep its title, built here from
+    docs/alquimia without a prebuilt index.
+    """
+    rows = builder.collect_rows([("alquimia", project_root / "docs/alquimia")])
+    titles = {row["doc_id"]: row["title"] for row in rows}
+
+    for doc_id, title in EVAL_CITED_SECTIONS.items():
+        assert titles.get(doc_id) == title, (
+            f"{doc_id} moved; the model eval cites it, so update the eval or restore the heading order"
+        )

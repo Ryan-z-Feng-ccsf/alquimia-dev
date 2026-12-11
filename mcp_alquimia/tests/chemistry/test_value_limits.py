@@ -2,6 +2,7 @@
 
 import pytest
 
+from mcp_alquimia.cases.registry import CRUNCHFLOW, PFLOTRAN
 from mcp_alquimia.chemistry.patch import patch_chemistry, read_chemistry
 from mcp_alquimia.chemistry.value_limits import (
     check_aqueous,
@@ -118,7 +119,7 @@ def test_described_limits_are_compact_json():
 def test_benchmark_defaults_are_within_typical_ranges(repository_root, tmp_path):
     """Re-submitting every benchmark's own values is accepted without warnings."""
     for path in sorted((repository_root / "benchmarks/batch_chem").glob("*/*.in")):
-        engine = "CrunchFlow" if "crunch" in path.name else "PFloTran"
+        engine = CRUNCHFLOW if "crunch" in path.name else PFLOTRAN
         summary = read_chemistry(path, engine, "initial", 997.16)
         request = ChemistryRequest.model_validate(
             {

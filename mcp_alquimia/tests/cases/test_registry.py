@@ -6,26 +6,28 @@ import re
 
 import pytest
 
-from mcp_alquimia.cases.registry import CASES, ENGINES
+from mcp_alquimia.cases.registry import CASES, CRUNCHFLOW, ENGINES, PFLOTRAN
+
+from shared_test_data import CALCITE_SHORT
 
 # The driver cfg each registered engine input was copied from
 CFG = {
-    ("calcite-short", "PFloTran"): "calcite-short-pc-pflotran",
-    ("calcite-short", "CrunchFlow"): "calcite-short-cc-crunch",
-    ("calcite-vf", "PFloTran"): "calcite-vf-pc-pflotran",
-    ("calcite-vf", "CrunchFlow"): "calcite-vf-cc-crunch",
-    ("calcite-vf-sa", "PFloTran"): "calcite-vf-sa-pc-pflotran",
-    ("calcite-co2", "CrunchFlow"): "calcite-co2-crunch-cc",
-    ("ch4-o2", "CrunchFlow"): "ch4-o2-crunch-cc",
-    ("general-reaction", "PFloTran"): "general-reaction-pc-pflotran",
-    ("general-reaction", "CrunchFlow"): "general-reaction-cc-crunch",
-    ("ion-exchange-valocchi", "PFloTran"): "ion-exchange-valocchi-pc-pflotran",
-    ("ion-exchange-valocchi", "CrunchFlow"): "ion-exchange-valocchi-cc-crunch",
-    ("isotherms", "PFloTran"): "isotherms-pc-pflotran",
-    ("isotherms", "CrunchFlow"): "isotherms-cc-crunch",
-    ("surface-complexation-2", "PFloTran"): "surface-complexation-2-pc-pflotran",
-    ("surface-complexation-2", "CrunchFlow"): "surface-complexation-2-cc-crunch",
-    ("microbial", "PFloTran"): "microbial-pflotran",
+    (CALCITE_SHORT, PFLOTRAN): "calcite-short-pc-pflotran",
+    (CALCITE_SHORT, CRUNCHFLOW): "calcite-short-cc-crunch",
+    ("calcite-vf", PFLOTRAN): "calcite-vf-pc-pflotran",
+    ("calcite-vf", CRUNCHFLOW): "calcite-vf-cc-crunch",
+    ("calcite-vf-sa", PFLOTRAN): "calcite-vf-sa-pc-pflotran",
+    ("calcite-co2", CRUNCHFLOW): "calcite-co2-crunch-cc",
+    ("ch4-o2", CRUNCHFLOW): "ch4-o2-crunch-cc",
+    ("general-reaction", PFLOTRAN): "general-reaction-pc-pflotran",
+    ("general-reaction", CRUNCHFLOW): "general-reaction-cc-crunch",
+    ("ion-exchange-valocchi", PFLOTRAN): "ion-exchange-valocchi-pc-pflotran",
+    ("ion-exchange-valocchi", CRUNCHFLOW): "ion-exchange-valocchi-cc-crunch",
+    ("isotherms", PFLOTRAN): "isotherms-pc-pflotran",
+    ("isotherms", CRUNCHFLOW): "isotherms-cc-crunch",
+    ("surface-complexation-2", PFLOTRAN): "surface-complexation-2-pc-pflotran",
+    ("surface-complexation-2", CRUNCHFLOW): "surface-complexation-2-cc-crunch",
+    ("microbial", PFLOTRAN): "microbial-pflotran",
 }
 
 
@@ -65,7 +67,7 @@ def test_cases_use_the_shared_defaults():
 def test_registered_conditions_are_defined_by_the_input(repository_root, spec, engine_input):
     """Each listed condition appears as a PFLOTRAN CONSTRAINT or CrunchFlow Condition."""
     text = (repository_root / "benchmarks/batch_chem" / engine_input.input_file).read_text()
-    keyword = "CONSTRAINT" if engine_input.engine == "PFloTran" else "CONDITION"
+    keyword = "CONSTRAINT" if engine_input.engine == PFLOTRAN else "CONDITION"
     for condition in engine_input.conditions:
         assert re.search(rf"^\s*{keyword}\s+{re.escape(condition)}\s*$", text,
                          re.IGNORECASE | re.MULTILINE), condition

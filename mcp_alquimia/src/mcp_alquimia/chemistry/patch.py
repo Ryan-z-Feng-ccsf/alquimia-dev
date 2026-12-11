@@ -16,6 +16,7 @@ input units, so one request means the same on every engine:
 from pathlib import Path
 from typing import Any
 
+from ..cases.registry import PFLOTRAN
 from ..requests.setup import ChemistryRequest
 from .crunchflow import read_crunchflow
 from .input_document import InputDocument
@@ -34,7 +35,7 @@ def read_document(document: InputDocument, condition: str, density: float) -> Ch
     Raises:
         ValueError: The input does not define the condition.
     """
-    if document.engine == "PFloTran":
+    if document.engine == PFLOTRAN:
         return read_pflotran(document, condition)
     return read_crunchflow(document, condition, density)
 

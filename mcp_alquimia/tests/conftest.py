@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from mcp_alquimia.utils.paths import find_repository
-from subprocess_test_utils import ENGINE_CASES
+from shared_test_data import ENGINE_CASES
 
 
 def pytest_addoption(parser: pytest.Parser):
@@ -18,6 +18,12 @@ def pytest_addoption(parser: pytest.Parser):
     group = parser.getgroup("alquimia")
     group.addoption("--alquimia-prefix", help="Installed Alquimia prefix (default: build/install)")
     group.addoption("--alquimia-engine-process", help="Precompiled Alquimia subprocess engine process path")
+
+
+@pytest.fixture
+def anyio_backend():
+    """Run async tests on asyncio, the backend the installed MCP SDK supports."""
+    return "asyncio"
 
 
 @pytest.fixture(scope="session")

@@ -5,7 +5,6 @@ the command test launches the real server process, which needs no compiled engin
 discovery, and checks its lifetime and port handling.
 """
 
-import json
 import os
 import signal
 import socket
@@ -17,13 +16,16 @@ from mcp import Client
 import pytest
 import uvicorn
 
-from fake_engine_process import FakeEngineProcess
+from mcp_alquimia.cases.registry import PFLOTRAN
 from mcp_alquimia.server.app import create_server, serve
+
+from fake_engine_process import FakeEngineProcess
+from shared_test_data import CALCITE_SHORT
 
 
 pytestmark = pytest.mark.anyio
 
-FAKE_SETUP = {"case": "calcite-short", "engine": "PFloTran"}
+FAKE_SETUP = {"case": CALCITE_SHORT, "engine": PFLOTRAN}
 
 
 def free_port() -> int:
@@ -51,14 +53,6 @@ async def wait_for_port(port: int, process: subprocess.Popen | None = None) -> N
         await anyio.sleep(0.05)
 
 
-async def call(client, name, **arguments):
-    """Call a tool and return its single JSON text result, parsed."""
-    result = await client.call_tool(name, arguments)
-    assert not result.is_error, result
-    (text,) = (block.text for block in result.content)
-    return json.loads(text)
-
-
 @pytest.fixture
 def http_servers(monkeypatch):
     """Record the uvicorn servers that serve() creates, so a test can stop them."""
@@ -74,7 +68,7 @@ def http_servers(monkeypatch):
 
 
 async def test_http_sessions_outlive_clients_and_close_with_server(
-    manager, http_servers
+    call, manager, http_servers
 ):
     """An HTTP client may continue another client's session; stopping the server reaps it."""
     port = free_port()
@@ -139,7 +133,7 @@ def server_command(repository_root, tmp_path, *transport_args):
 
 
 async def test_http_command_serves_and_exits_cleanly_on_interrupt(
-    repository_root, tmp_path
+    call, repository_root, tmp_path
 ):
     """The http command answers MCP over HTTP and exits 0 on Ctrl-C."""
     port = free_port()
@@ -155,7 +149,7 @@ async def test_http_command_serves_and_exits_cleanly_on_interrupt(
         with anyio.fail_after(60):
             await wait_for_port(port, process)
             async with Client(f"http://127.0.0.1:{port}/mcp") as client:
-                assert "calcite-short" in (await call(client, "list_cases"))["cases"]
+                assert CALCITE_SHORT in (await call(client, "list_cases"))["cases"]
                 error = await client.call_tool("setup", FAKE_SETUP)
                 assert error.is_error and "Build it explicitly" in error.content[0].text
         process.send_signal(signal.SIGINT)

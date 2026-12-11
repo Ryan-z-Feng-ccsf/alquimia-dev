@@ -5,14 +5,18 @@ import sys
 
 import pytest
 
-from fake_engine_process import FakeEngineProcess
 from mcp_alquimia.simulation.sessions import SessionManager
+
+from fake_engine_process import FakeEngineProcess
+from mcp_tool_result import payload
 
 
 @pytest.fixture
-def anyio_backend():
-    """Use the asyncio backend supported by the project's installed MCP SDK."""
-    return "asyncio"
+def call():
+    """Return a tool caller that requires one compact JSON text result and parses it."""
+    async def call_tool(client, name, **arguments):
+        return payload(await client.call_tool(name, arguments))
+    return call_tool
 
 
 @pytest.fixture

@@ -18,8 +18,9 @@ Checked against the engines' GetAuxiliaryOutput (alquimia/*_alquimia_interface.*
 import math
 from typing import Any
 
-# Engines and pH reported by the engines when H+ is not a primary species.
-PFLOTRAN, CRUNCHFLOW, ONNX = "PFloTran", "CrunchFlow", "ONNX"
+from ..cases.registry import CRUNCHFLOW, ONNX, PFLOTRAN
+
+# pH reported by the engines when H+ is not a primary species.
 PH_UNAVAILABLE_BELOW = -50.0
 # CrunchFlow's saturation index for minerals without one (monod, irreversible).
 CRUNCHFLOW_NO_SATURATION_INDEX = -500.0

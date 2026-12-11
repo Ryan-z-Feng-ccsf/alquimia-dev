@@ -4,6 +4,7 @@ import math
 
 import pytest
 
+from mcp_alquimia.cases.registry import CRUNCHFLOW, ONNX, PFLOTRAN
 from mcp_alquimia.response.contract import (
     shape_react,
     shape_setup,
@@ -13,7 +14,8 @@ from mcp_alquimia.response.contract import (
 )
 from mcp_alquimia.utils.units import RESPONSE_UNITS
 
-PFLOTRAN, CRUNCHFLOW, ONNX = "PFloTran", "CrunchFlow", "ONNX"
+from shared_test_data import CALCITE_SHORT
+
 METADATA = {
     "primary_species": ["H+", "HCO3-", "Ca++"],
     "minerals": ["Calcite"],
@@ -233,7 +235,7 @@ def test_setup_response_hides_engine_internals_and_sends_units():
     response = shape_setup(
         {
             "session_id": "abc",
-            "case": "calcite-short",
+            "case": CALCITE_SHORT,
             "engine": PFLOTRAN,
             "setup": {
                 "engine": PFLOTRAN,
@@ -249,7 +251,7 @@ def test_setup_response_hides_engine_internals_and_sends_units():
     )
     assert response == {
         "session_id": "abc",
-        "case": "calcite-short",
+        "case": CALCITE_SHORT,
         "engine": PFLOTRAN,
         "settings": {"density": 997.16, "temperature": 25.0},
         "time_config": {"dt": 86400.0, "max_steps": 10},

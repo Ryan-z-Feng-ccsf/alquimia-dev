@@ -11,11 +11,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 import re
 
+from ..cases.registry import CRUNCHFLOW, PFLOTRAN
+
 # Catch non-whitespace
 _TOKEN = re.compile(r"\S+")
 # PFloTran: catch # or ! or :
 # CrunFlow: catch !
-_COMMENT = {"PFloTran": re.compile(r"[#!:]"), "CrunchFlow": re.compile(r"!")}
+_COMMENT = {PFLOTRAN: re.compile(r"[#!:]"), CRUNCHFLOW: re.compile(r"!")}
 # Engines whose inputs can be parsed and edited.
 EDITABLE_ENGINES = tuple(_COMMENT)
 _BLOCK_END = {"/", "END"}
@@ -206,7 +208,7 @@ class InputDocument:
             self._parse_line(index, raw) for index, raw in enumerate(self._raw)
         ]
         self.root = Block(Line(-1, "", []))
-        if engine == "PFloTran":
+        if engine == PFLOTRAN:
             self._parse_pflotran()
         else:
             self._parse_crunchflow()

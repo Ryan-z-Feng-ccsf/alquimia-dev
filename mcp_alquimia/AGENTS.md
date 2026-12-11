@@ -80,15 +80,9 @@ Each line: pitfall → where it is explained · the test that guards it.
   Per-engine conversions · `test_crunchflow_minus_500_saturation_index_is_null_with_reason`
 - Auxiliary vectors are zero-filled, so an unfilled field reads as 0 → DESIGN.md §3 null versus
   0 · `test_unprovided_field_is_null_with_reason_not_zero`
-- `kMaxReactSteps` (C) must equal `MAX_REACT_STEPS` (`requests/time_config.py`) → DESIGN.md §1 ·
-  test: TODO (step 3)
-- C `Setup()` re-checks physical ranges; keep it in sync with `SetupRequest` → DESIGN.md §4 ·
-  test: TODO (step 3)
-- The eval scorer reads `pH`, `aqueous_total.X`, `immobile_total.X`,
-  `mineral_volume_fraction.X`, `time`, `dt`, `total_steps` by name → DESIGN.md §2 Client
-  response · test: TODO (step 3)
 - Doc section ids such as `alquimia/known-issues/12` depend on heading order, and the eval
-  cites some of them → [docs/README.md](docs/README.md) · test: TODO (step 3)
+  cites some of them → [docs/README.md](docs/README.md) ·
+  `test_eval_cited_section_ids_keep_their_titles`
 
 ## MCP naming
 

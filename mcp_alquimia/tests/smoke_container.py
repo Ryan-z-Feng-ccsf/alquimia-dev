@@ -12,13 +12,7 @@ import anyio
 from mcp import Client
 from mcp.client.stdio import StdioServerParameters
 
-
-def payload(result) -> dict:
-    """Parse a successful tool result's single compact JSON text block."""
-    assert not result.is_error, result
-    assert result.structured_content is None
-    text, = (block.text for block in result.content)
-    return json.loads(text)
+from mcp_tool_result import payload
 
 
 async def smoke(image: str, docker_host: str | None, output: Path) -> dict:

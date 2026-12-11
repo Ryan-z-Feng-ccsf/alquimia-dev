@@ -3,17 +3,18 @@
 import json
 import re
 
-import pytest
-
 from pydantic import ValidationError
+import pytest
 
 from mcp_alquimia.cases.catalog import (
     build_setup, get_chemistry, absolute_input_path, list_cases, stage_case)
-from mcp_alquimia.cases.registry import CASES, CaseSpec, EngineInput, get_case
+from mcp_alquimia.cases.registry import CASES, CRUNCHFLOW, ONNX, PFLOTRAN, CaseSpec, EngineInput, get_case
 from mcp_alquimia.requests.setup import SetupRequest
 from mcp_alquimia.requests.time_config import TimeConfigRequest
 
-CASE = CaseSpec("case", (EngineInput("CrunchFlow", "case.in"),))
+from shared_test_data import CALCITE_SHORT
+
+CASE = CaseSpec("case", (EngineInput(CRUNCHFLOW, "case.in"),))
 
 
 MINIMAL_INPUT = (
@@ -52,7 +53,7 @@ def test_registered_cases_have_their_files(repository_root):
 
 def test_only_registered_names_resolve():
     """Retired cfg stems and arbitrary paths are unknown cases."""
-    assert get_case("calcite-short").name == "calcite-short"
+    assert get_case(CALCITE_SHORT).name == CALCITE_SHORT
     for name in ("calcite-short-pc-pflotran", "ex8-nn-batch1", "../x", ""):
         with pytest.raises(ValueError, match="Unknown case"):
             get_case(name)
@@ -60,11 +61,11 @@ def test_only_registered_names_resolve():
 
 def test_engine_input_lookup():
     """A case's input is found by engine name, ignoring case; a missing engine fails."""
-    spec = get_case("calcite-short")
-    assert spec.input_for("PFloTran").input_file == "pflotran/calcite-short-pflotran.in"
+    spec = get_case(CALCITE_SHORT)
+    assert spec.input_for(PFLOTRAN).input_file == "pflotran/calcite-short-pflotran.in"
     assert spec.input_for("crunchflow").input_file == "crunchflow/calcite-short-crunch.in"
     with pytest.raises(ValueError, match="no CrunchFlow input; available: PFloTran"):
-        get_case("microbial").input_for("CrunchFlow")
+        get_case("microbial").input_for(CRUNCHFLOW)
 
 
 def test_listing_prints_defaults_once():
@@ -74,12 +75,12 @@ def test_listing_prints_defaults_once():
     assert set(listing) == {"defaults", "cases"}
     assert set(listing["cases"]) == set(CASES)
     # Each case is listed once with the engines that run it
-    assert listing["cases"]["calcite-short"] == {
-        "engines": ["PFloTran", "CrunchFlow"],
-        "desc": get_case("calcite-short").description,
+    assert listing["cases"][CALCITE_SHORT] == {
+        "engines": [PFLOTRAN, CRUNCHFLOW],
+        "desc": get_case(CALCITE_SHORT).description,
     }
-    assert listing["cases"]["microbial"]["engines"] == ["PFloTran"]
-    assert listing["cases"]["calcite-co2"]["engines"] == ["CrunchFlow"]
+    assert listing["cases"]["microbial"]["engines"] == [PFLOTRAN]
+    assert listing["cases"]["calcite-co2"]["engines"] == [CRUNCHFLOW]
 
 
 def test_stage_case_copies_input_and_databases(tmp_path):
@@ -93,7 +94,7 @@ def test_stage_case_copies_input_and_databases(tmp_path):
     )
     assert warnings == []
     assert sorted(path.name for path in (tmp_path / "runs").iterdir()) == ["case.in", "x.dbs"]
-    assert setup["engine"] == "CrunchFlow" and setup["input_file"] == "case.in"
+    assert setup["engine"] == CRUNCHFLOW and setup["input_file"] == "case.in"
     assert setup["pressure"] == 2e5 and setup["density"] == 997.16
 
 
@@ -116,7 +117,7 @@ def test_atypical_physical_settings_warn_and_impossible_ones_are_rejected(tmp_pa
 
 def test_staged_chemistry_is_patched_and_benchmark_untouched(repository_root, tmp_path):
     """Chemistry changes land in the staged copy only, in each engine's own units."""
-    spec = get_case("calcite-short")
+    spec = get_case(CALCITE_SHORT)
     benchmark = (repository_root / "benchmarks/batch_chem/pflotran/calcite-short-pflotran.in").read_text()
     request = SetupRequest.model_validate(
         {"chemistry": {"aqueous": {"Ca++": 1e-3}, "rates": {"Calcite": 1e-8}}})
@@ -142,10 +143,10 @@ def test_staged_chemistry_is_patched_and_benchmark_untouched(repository_root, tm
 
 def test_chemistry_summary_agrees_across_engines(repository_root):
     """Both engines report the same calcite system in the same units."""
-    spec = get_case("calcite-short")
-    pflotran = get_chemistry(repository_root, spec, "PFloTran")
-    crunchflow = get_chemistry(repository_root, spec, "CrunchFlow")
-    assert (pflotran["case"], pflotran["engine"]) == ("calcite-short", "PFloTran")
+    spec = get_case(CALCITE_SHORT)
+    pflotran = get_chemistry(repository_root, spec, PFLOTRAN)
+    crunchflow = get_chemistry(repository_root, spec, CRUNCHFLOW)
+    assert (pflotran["case"], pflotran["engine"]) == (CALCITE_SHORT, PFLOTRAN)
     assert pflotran["minerals"] == crunchflow["minerals"] == {
         "Calcite": {"volume_fraction": 0.2, "surface_area": 100.0}}
     assert pflotran["rates"] == crunchflow["rates"] == {"Calcite": 1e-9}
@@ -156,7 +157,7 @@ def test_chemistry_summary_agrees_across_engines(repository_root):
 
 @pytest.mark.parametrize("request_body", [
     {"input_file": "x"},    # Not in the field
-    {"engine": "ONNX"}, # Not in the field
+    {"engine": ONNX}, # Not in the field
     {"density": True},
     {"density": "heavy"},
     {"density": float("nan")},
@@ -189,7 +190,7 @@ def test_request_defaults_fill_what_was_not_set():
     request = SetupRequest.model_validate({"initial_condition": "INITIAL", "porosity": 1})
     setup = build_setup(CASE.inputs[0], request)
     assert setup == {
-        "engine": "CrunchFlow",
+        "engine": CRUNCHFLOW,
         "input_file": "case.in",
         "initial_condition": "INITIAL",
         "density": 997.16,

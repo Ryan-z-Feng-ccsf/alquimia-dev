@@ -8,8 +8,12 @@ the original C driver and are not read here.
 
 from dataclasses import dataclass
 
-# Canonical engine names accepted by the native engine process, keyed by lowercase.
-ENGINES = {"pflotran": "PFloTran", "crunchflow": "CrunchFlow", "onnx": "ONNX"}
+# Canonical engine names accepted by the native engine process
+PFLOTRAN = "PFloTran"
+CRUNCHFLOW = "CrunchFlow"
+ONNX = "ONNX"
+# Canonical engine names keyed by lowercase.
+ENGINES = {"pflotran": PFLOTRAN, "crunchflow": CRUNCHFLOW, "onnx": ONNX}
 
 
 @dataclass(frozen=True)
@@ -68,8 +72,8 @@ class CaseSpec:
 def _pair(stem: str) -> tuple[EngineInput, ...]:
     """Inputs for a system benchmarked on both engines in pflotran/ and crunchflow/."""
     return (
-        EngineInput("PFloTran", f"pflotran/{stem}-pflotran.in"),
-        EngineInput("CrunchFlow", f"crunchflow/{stem}-crunch.in"),
+        EngineInput(PFLOTRAN, f"pflotran/{stem}-pflotran.in"),
+        EngineInput(CRUNCHFLOW, f"crunchflow/{stem}-crunch.in"),
     )
 
 
@@ -90,17 +94,17 @@ CASES = {
         ),
         CaseSpec(
             "calcite-vf-sa",
-            (EngineInput("PFloTran", "pflotran/calcite-vf-sa-pflotran.in"),),
+            (EngineInput(PFLOTRAN, "pflotran/calcite-vf-sa-pflotran.in"),),
             "calcite-vf with the reactive surface area updated from the volume fraction.",
         ),
         CaseSpec(
             "calcite-co2",
-            (EngineInput("CrunchFlow", "crunchflow/calcite-co2-crunch.in"),),
+            (EngineInput(CRUNCHFLOW, "crunchflow/calcite-co2-crunch.in"),),
             "Calcite precipitation from water equilibrated with CO2(g), charge balanced on H+.",
         ),
         CaseSpec(
             "ch4-o2",
-            (EngineInput("CrunchFlow", "crunchflow/ch4-o2-crunch.in"),),
+            (EngineInput(CRUNCHFLOW, "crunchflow/ch4-o2-crunch.in"),),
             "Aqueous kinetic CH4 oxidation by O2, both equilibrated with their gases.",
         ),
         CaseSpec(
@@ -125,7 +129,7 @@ CASES = {
         ),
         CaseSpec(
             "microbial",
-            (EngineInput("PFloTran", "pflotran/ABCD_microbial.in"),),
+            (EngineInput(PFLOTRAN, "pflotran/ABCD_microbial.in"),),
             "Monod microbial reaction A + 2B -> 1.5C with product inhibition and biomass decay.",
         ),
     )

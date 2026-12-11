@@ -10,25 +10,18 @@ import anyio
 from mcp import Client
 import pytest
 
-from fake_engine_process import FakeEngineProcess
+from mcp_alquimia.cases.registry import CRUNCHFLOW, ONNX, PFLOTRAN
 from mcp_alquimia.server.app import create_server
-from mcp_alquimia.simulation.sessions import SessionManager
 from mcp_alquimia.simulation.engine_client import EngineProcessError
+from mcp_alquimia.simulation.sessions import SessionManager
+
+from fake_engine_process import FakeEngineProcess
+from shared_test_data import CALCITE_SHORT
+
+pytestmark = pytest.mark.anyio
 
 
-async def call(client, name, **arguments):
-    """Call a tool and require one compact JSON text result, returned parsed."""
-    result = await client.call_tool(name, arguments)
-    assert not result.is_error, result
-    assert result.structured_content is None
-    text, = (block.text for block in result.content)
-    payload = json.loads(text)
-    assert text == json.dumps(payload, separators=(",", ":")), "not compact JSON"
-    return payload
-
-
-@pytest.mark.anyio
-async def test_discovery_and_missing_runtime(repository_root, tmp_path):
+async def test_discovery_and_missing_runtime(call, repository_root, tmp_path):
     """Discovery needs no compiled runtime; setup returns an actionable error."""
     manager = SessionManager(repository_root, tmp_path / "missing", tmp_path / "runs")
     async with Client(create_server(manager)) as client:
@@ -50,24 +43,23 @@ async def test_discovery_and_missing_runtime(repository_root, tmp_path):
         assert "time_config" not in tools["react"].input_schema.get("required", [])
         names = set((await call(client, "list_cases"))["cases"])
         # Check subset; cfg stems and ONNX fixtures are not served
-        assert {"calcite-short", "microbial", "calcite-co2"} <= names
+        assert {CALCITE_SHORT, "microbial", "calcite-co2"} <= names
         assert not {"calcite-short-pc-pflotran", "ex8-nn-batch1"} & names
-        error = await client.call_tool("setup", {"case": "calcite-short", "engine": "PFloTran"})
+        error = await client.call_tool("setup", {"case": CALCITE_SHORT, "engine": PFLOTRAN})
         assert error.is_error
         assert "Build it explicitly" in error.content[0].text
         assert not (tmp_path / "runs").exists()
 
 
-@pytest.mark.anyio
-async def test_sessions_lifecycle_isolation_and_disconnect(manager):
+async def test_sessions_lifecycle_isolation_and_disconnect(call, manager):
     """Separate sessions retain separate states; disconnect reaps open processes."""
     async with Client(create_server(manager)) as client:
-        first = await call(client, "setup", case="calcite-short", engine="PFloTran")
-        second = await call(client, "setup", case="microbial", engine="PFloTran")
+        first = await call(client, "setup", case=CALCITE_SHORT, engine=PFLOTRAN)
+        second = await call(client, "setup", case="microbial", engine=PFLOTRAN)
         a, b = first["session_id"], second["session_id"]
         assert a != b
         limited = await client.call_tool(
-            "setup", {"case": "calcite-short", "engine": "CrunchFlow"}
+            "setup", {"case": CALCITE_SHORT, "engine": CRUNCHFLOW}
         )
         assert limited.is_error and "Session limit" in limited.content[0].text
         # setup applies the initial condition and returns its state
@@ -94,26 +86,25 @@ async def test_sessions_lifecycle_isolation_and_disconnect(manager):
         unknown = await client.call_tool("react", {"session_id": a})
         assert unknown.is_error and "Unknown or closed" in unknown.content[0].text
         # Closing one session releases its slot.
-        await call(client, "setup", case="calcite-short", engine="CrunchFlow")
+        await call(client, "setup", case=CALCITE_SHORT, engine=CRUNCHFLOW)
     assert all(process.closed for process in FakeEngineProcess.instances)
     assert manager._sessions == {}
     saved = json.loads((manager.run_root / a / "simulation_results.json").read_text())
     assert saved["status"] == "closed"
-    assert saved["engine"] == "PFloTran"
+    assert saved["engine"] == PFLOTRAN
     assert [row["time"] for row in saved["history"]][-1] == 5
     assert len(saved["history"]) == 3
 
 
-@pytest.mark.anyio
-async def test_invalid_arguments_preserve_session(manager):
+async def test_invalid_arguments_preserve_session(call, manager):
     """Schema errors and invalid dt never reach or invalidate the engine."""
     async with Client(create_server(manager)) as client:
         bad_case = await client.call_tool("setup", {"case": "arbitrary-file"})
         assert bad_case.is_error
-        bad_engine = await client.call_tool("setup", {"case": "microbial", "engine": "CrunchFlow"})
+        bad_engine = await client.call_tool("setup", {"case": "microbial", "engine": CRUNCHFLOW})
         assert bad_engine.is_error and "no CrunchFlow input" in bad_engine.content[0].text
         assert not manager.run_root.exists()
-        setup = await call(client, "setup", case="calcite-short", engine="PFloTran")
+        setup = await call(client, "setup", case=CALCITE_SHORT, engine=PFLOTRAN)
         session_id = setup["session_id"]
         for time_config in ({"dt": -1}, {"dt": 0}, {"dt": True}, {"dt": "5 s"}, {"dt": "inf"},
                             {"max_steps": 0}, {"max_steps": 1.5}, {"max_steps": "1.5"},
@@ -125,19 +116,18 @@ async def test_invalid_arguments_preserve_session(manager):
         assert manager._sessions[session_id].history[-1]["time"] == 0
 
 
-@pytest.mark.anyio
 # initialize runs inside setup, so its failure is reported by the setup call
 @pytest.mark.parametrize(("operation", "tool"), [
     ("setup", "setup"), ("initialize", "setup"), ("react", "react")])
 async def test_native_failure_releases_session_and_keeps_diagnosis(
-    manager, monkeypatch, operation, tool
+    call, manager, monkeypatch, operation, tool
 ):
     """Failed operations release their slot and preserve engine diagnostics."""
     async with Client(create_server(manager)) as client:
         if tool == "setup":
-            arguments = {"case": "calcite-short", "engine": "PFloTran"}
+            arguments = {"case": CALCITE_SHORT, "engine": PFLOTRAN}
         else:
-            setup = await call(client, "setup", case="calcite-short", engine="PFloTran")
+            setup = await call(client, "setup", case=CALCITE_SHORT, engine=PFLOTRAN)
             arguments = {"session_id": setup["session_id"], "time_config": {"dt": 5}}
         monkeypatch.setattr(FakeEngineProcess, "fail_operation", operation)
         result = await client.call_tool(tool, arguments)
@@ -154,12 +144,11 @@ async def test_native_failure_releases_session_and_keeps_diagnosis(
         assert json.loads(failures[0].read_text())["operation"] == operation
 
 
-@pytest.mark.anyio
-async def test_cleanup_continues_after_one_close_failure(manager, monkeypatch):
+async def test_cleanup_continues_after_one_close_failure(call, manager, monkeypatch):
     """A shutdown error must not leave other sessions running."""
     async with Client(create_server(manager)) as client:
-        await call(client, "setup", case="calcite-short", engine="PFloTran")
-        await call(client, "setup", case="calcite-short", engine="CrunchFlow")
+        await call(client, "setup", case=CALCITE_SHORT, engine=PFLOTRAN)
+        await call(client, "setup", case=CALCITE_SHORT, engine=CRUNCHFLOW)
         process = FakeEngineProcess.instances[0]
         def fail_close():
             process.closed = True
@@ -169,7 +158,6 @@ async def test_cleanup_continues_after_one_close_failure(manager, monkeypatch):
     assert not manager._sessions
 
 
-@pytest.mark.anyio
 async def test_cancelled_setup_does_not_orphan_process(manager, monkeypatch):
     """An in-flight setup remains owned when its client cancels and disconnects."""
     
@@ -189,7 +177,7 @@ async def test_cancelled_setup_does_not_orphan_process(manager, monkeypatch):
     async with Client(create_server(manager)) as client:
         async with anyio.create_task_group() as group:
             async def setup():
-                await client.call_tool("setup", {"case": "calcite-short", "engine": "PFloTran"})
+                await client.call_tool("setup", {"case": CALCITE_SHORT, "engine": PFLOTRAN})
             
             # Start the setup request in the background (another thread)
             # main thread continues
@@ -211,19 +199,18 @@ async def test_cancelled_setup_does_not_orphan_process(manager, monkeypatch):
     assert not manager._sessions
 
 
-@pytest.mark.anyio
-async def test_setup_request_overrides_and_is_recorded(manager):
+async def test_setup_request_overrides_and_is_recorded(call, manager):
     """A client request overrides benchmark defaults and is saved with the session."""
     async with Client(create_server(manager)) as client:
-        session = await call(client, "setup", case="calcite-short", engine="PFloTran",
+        session = await call(client, "setup", case=CALCITE_SHORT, engine=PFLOTRAN,
                              request={"temperature": 60.0, "porosity": 0.3})
         setup_arguments = FakeEngineProcess.instances[0].setup_arguments
         assert setup_arguments["temperature"] == 60.0 and setup_arguments["porosity"] == 0.3
-        assert setup_arguments["density"] == 997.16 and setup_arguments["engine"] == "PFloTran"
+        assert setup_arguments["density"] == 997.16 and setup_arguments["engine"] == PFLOTRAN
         assert session["settings"] == {
             key: value for key, value in setup_arguments.items()
             if key not in ("engine", "input_file", "initial_condition")}
-        assert (session["case"], session["engine"]) == ("calcite-short", "PFloTran")
+        assert (session["case"], session["engine"]) == (CALCITE_SHORT, PFLOTRAN)
         assert session["units"]["aqueous_total"] == "mol/L water"
         assert set(session) == {
             "session_id",
@@ -239,21 +226,19 @@ async def test_setup_request_overrides_and_is_recorded(manager):
         assert saved["request"] == {"temperature": 60.0, "porosity": 0.3}
 
 
-@pytest.mark.anyio
 async def test_invalid_request_is_rejected_before_launch(manager):
     """Bad fields fail without creating a run directory or process."""
     async with Client(create_server(manager)) as client:
         for request in ({"input_file": "/etc/passwd"}, {"porosity": 2}, {"density": "heavy"},
                         {"density": True}, {"density": "true"}, {"porosity": "2"}, {"initial_condition": ""}):
             error = await client.call_tool(
-                "setup", {"case": "calcite-short", "engine": "PFloTran", "request": request}
+                "setup", {"case": CALCITE_SHORT, "engine": PFLOTRAN, "request": request}
             )
             assert error.is_error
         assert FakeEngineProcess.instances == []
         assert not manager.run_root.exists() or not any(manager.run_root.iterdir())
 
 
-@pytest.mark.anyio
 async def test_setup_schema_exposes_the_typed_request(manager):
     """The agent can read the allowed request fields, and no others, from the tool schema."""
     async with Client(create_server(manager)) as client:
@@ -292,12 +277,11 @@ async def test_setup_schema_exposes_the_typed_request(manager):
         # Ranges use standard JSON Schema keywords
         assert request["properties"]["porosity"]["exclusiveMinimum"] == 0
         assert request["properties"]["porosity"]["maximum"] == 1
-        assert schema["properties"]["engine"]["enum"] == ["PFloTran", "CrunchFlow"]
+        assert schema["properties"]["engine"]["enum"] == [PFLOTRAN, CRUNCHFLOW]
         assert request["additionalProperties"] is False
         assert "request" not in schema.get("required", [])
 
 
-@pytest.mark.anyio
 async def test_tools_are_described_from_docstrings_only(manager):
     """The model sees each docstring's summary and Args, and no developer notes or titles."""
 
@@ -327,14 +311,13 @@ async def test_tools_are_described_from_docstrings_only(manager):
         assert "doc_id" in tools["read_doc"].input_schema["properties"]["doc_id"]["description"]
 
 
-@pytest.mark.anyio
-async def test_chemistry_is_listed_and_patched_into_the_session_input(manager):
+async def test_chemistry_is_listed_and_patched_into_the_session_input(call, manager):
     """get_chemistry shows one input's values; setup patches only that engine's staged input."""
     async with Client(create_server(manager)) as client:
-        chemistry = await call(client, "get_chemistry", case="calcite-short", engine="CrunchFlow")
-        assert (chemistry["engine"], chemistry["rates"]) == ("CrunchFlow", {"Calcite": 1e-9})
+        chemistry = await call(client, "get_chemistry", case=CALCITE_SHORT, engine=CRUNCHFLOW)
+        assert (chemistry["engine"], chemistry["rates"]) == (CRUNCHFLOW, {"Calcite": 1e-9})
         assert chemistry["units"]["rates"] == "mol/m^2/s"
-        session = await call(client, "setup", case="calcite-short", engine="CrunchFlow",request={
+        session = await call(client, "setup", case=CALCITE_SHORT, engine=CRUNCHFLOW,request={
             "chemistry": {"minerals": {"Calcite": {"volume_fraction": 0.1}}}})
         run_dir = manager.run_root / session["session_id"]
         # Only the CrunchFlow benchmark directory is staged
@@ -342,37 +325,36 @@ async def test_chemistry_is_listed_and_patched_into_the_session_input(manager):
         assert "Calcite          0.1      bulk_surface_area 100.0" in (
             run_dir / "calcite-short-crunch.in").read_text()
         saved = json.loads((run_dir / "simulation_request.json").read_text())
-        assert saved["engine"] == "CrunchFlow"
+        assert saved["engine"] == CRUNCHFLOW
         assert saved["request"]["chemistry"]["minerals"] == {
             "Calcite": {"volume_fraction": 0.1}}
         # Species B is defined only in the PFLOTRAN isotherms input
         assert "B" in (await call(client, "get_chemistry", case="isotherms",
-                                  engine="PFloTran"))["aqueous"]
+                                  engine=PFLOTRAN))["aqueous"]
         refused = await client.call_tool("setup", {
-            "case": "isotherms", "engine": "CrunchFlow",
+            "case": "isotherms", "engine": CRUNCHFLOW,
             "request": {"chemistry": {"aqueous": {"B": 1e-3}}}})
         assert refused.is_error and "no aqueous species 'B'" in refused.content[0].text
-        accepted = await call(client, "setup", case="isotherms", engine="PFloTran",
+        accepted = await call(client, "setup", case="isotherms", engine=PFLOTRAN,
                               request={"chemistry": {"aqueous": {"B": 1e-3}}})
-        assert accepted["engine"] == "PFloTran"
+        assert accepted["engine"] == PFLOTRAN
         assert len(FakeEngineProcess.instances) == 2
 
 
-@pytest.mark.anyio
-async def test_chemistry_limits_reject_before_launch_and_warn_when_atypical(manager):
+async def test_chemistry_limits_reject_before_launch_and_warn_when_atypical(call, manager):
     """pH 19 never reaches an engine; pH 13 runs and the response says it is atypical."""
     async with Client(create_server(manager)) as client:
         chemistry = await call(
             client,
             "get_chemistry",
             case="surface-complexation-2",
-            engine="PFloTran"
+            engine=PFLOTRAN
         )
         assert chemistry["limits"]["pH"]["max"] == 14.0
         refused = await client.call_tool(
             "setup",
             {
-            "case": "surface-complexation-2", "engine": "PFloTran",
+            "case": "surface-complexation-2", "engine": PFLOTRAN,
             "request": {"chemistry": {"aqueous": {"H+": 19}}}
             }
         )
@@ -382,22 +364,21 @@ async def test_chemistry_limits_reject_before_launch_and_warn_when_atypical(mana
             client,
             "setup",
             case="surface-complexation-2",
-            engine="PFloTran",
+            engine=PFLOTRAN,
             request={"chemistry": {"aqueous": {"H+": 13}}}
         )
         assert "H+ (pH constraint) 13" in session["warnings"][0]
         saved = json.loads(
             (manager.run_root / session["session_id"] / "simulation_request.json").read_text())
         assert saved["warnings"] == session["warnings"]
-        plain = await call(client, "setup", case="calcite-short", engine="PFloTran")
+        plain = await call(client, "setup", case=CALCITE_SHORT, engine=PFLOTRAN)
         assert "warnings" not in plain
 
 
-@pytest.mark.anyio
-async def test_numeric_strings_and_quoted_names_from_small_models_are_accepted(manager):
+async def test_numeric_strings_and_quoted_names_from_small_models_are_accepted(call, manager):
     """Quoted numbers and backticked names, as local models send them, run like typed ones."""
     async with Client(create_server(manager)) as client:
-        session = await call(client, "setup", case="calcite-short", engine="PFloTran", request={
+        session = await call(client, "setup", case=CALCITE_SHORT, engine=PFLOTRAN, request={
             "temperature": " 60 ", "chemistry": {"aqueous": {"`Ca++`": "1e-10"}}})
         run_dir = manager.run_root / session["session_id"]
         saved = json.loads((run_dir / "simulation_request.json").read_text())
@@ -413,22 +394,21 @@ async def test_numeric_strings_and_quoted_names_from_small_models_are_accepted(m
         assert FakeEngineProcess.instances[0].steps == 100
         assert FakeEngineProcess.instances[0].time == 1000.0
         duplicate = await client.call_tool("setup", {
-            "case": "calcite-short", "engine": "PFloTran",
+            "case": CALCITE_SHORT, "engine": PFLOTRAN,
             "request": {"chemistry": {"aqueous": {"Ca++": 1e-3, "`Ca++`": "1e-10"}}}})
         assert duplicate.is_error and "name the same entry" in duplicate.content[0].text
         with_unit = await client.call_tool("setup", {
-            "case": "calcite-short", "engine": "PFloTran",
+            "case": CALCITE_SHORT, "engine": PFLOTRAN,
             "request": {"chemistry": {"aqueous": {"Ca++": "1e-10 mol/L"}}}})
         assert with_unit.is_error and "bare number" in with_unit.content[0].text
         assert len(FakeEngineProcess.instances) == 1
 
 
-@pytest.mark.anyio
 async def test_unknown_initial_condition_is_refused(manager):
     """Only conditions the input defines are accepted, before any engine starts."""
     async with Client(create_server(manager)) as client:
         refused = await client.call_tool("setup", {
-            "case": "calcite-short", "engine": "PFloTran",
+            "case": CALCITE_SHORT, "engine": PFLOTRAN,
             "request": {"initial_condition": "driver_ic"}
             }
         )
@@ -436,11 +416,10 @@ async def test_unknown_initial_condition_is_refused(manager):
         assert FakeEngineProcess.instances == []
 
 
-@pytest.mark.anyio
-async def test_time_config_overrides_dt_and_max_steps(manager):
+async def test_time_config_overrides_dt_and_max_steps(call, manager):
     """One react runs max_steps steps of dt in one engine request; overrides persist."""
     async with Client(create_server(manager)) as client:
-        session = await call(client, "setup", case="calcite-short", engine="PFloTran")
+        session = await call(client, "setup", case=CALCITE_SHORT, engine=PFLOTRAN)
         defaults_time_config = session["time_config"]
         session_id = session["session_id"]
         default_time = defaults_time_config["dt"] * defaults_time_config["max_steps"]
@@ -473,27 +452,25 @@ async def test_time_config_overrides_dt_and_max_steps(manager):
         assert len(operations) == 5
 
 
-@pytest.mark.anyio
-async def test_unknown_tool_arguments_are_rejected(manager):
+async def test_unknown_tool_arguments_are_rejected(call, manager):
     """Retired or misspelled arguments fail instead of running with defaults."""
     async with Client(create_server(manager)) as client:
         tools = {tool.name: tool for tool in (await client.list_tools()).tools}
         assert all(tool.input_schema["additionalProperties"] is False for tool in tools.values())
-        setup = await call(client, "setup", case="calcite-short", engine="PFloTran")
+        setup = await call(client, "setup", case=CALCITE_SHORT, engine=PFLOTRAN)
         session_id = setup["session_id"]
         for extra in ({"dt": 5}, {"timestep": 5}, {"max_steps": 2}):
             result = await client.call_tool("react", {"session_id": session_id, **extra})
             assert result.is_error
             assert next(iter(extra)) in result.content[0].text
         result = await client.call_tool(
-            "setup", {"case": "calcite-short", "engine": "PFloTran", "dt": 1})
+            "setup", {"case": CALCITE_SHORT, "engine": PFLOTRAN, "dt": 1})
         assert result.is_error
         assert FakeEngineProcess.instances[0].steps == 0
         # Only 1 engine instance was setup
         assert len(FakeEngineProcess.instances) == 1
 
 
-@pytest.mark.anyio
 async def test_validation_error_becomes_tool_error_with_field_details(manager, monkeypatch):
     """A ValidationError raised behind the tool boundary is reported, not a crash."""
     from mcp_alquimia.requests.time_config import TimeConfigRequest
@@ -510,24 +487,22 @@ async def test_validation_error_becomes_tool_error_with_field_details(manager, m
         assert (await client.call_tool("list_cases")).is_error is False
 
 
-@pytest.mark.anyio
 @pytest.mark.parametrize("request_body", [{"dt": 5.0}, {"max_steps": 2}])
 async def test_setup_rejects_time_config_fields(manager, request_body):
     """dt and max_steps belong to react's time_config, not setup's request."""
     async with Client(create_server(manager)) as client:
         result = await client.call_tool(
-            "setup", {"case": "calcite-short", "engine": "PFloTran", "request": request_body})
+            "setup", {"case": CALCITE_SHORT, "engine": PFLOTRAN, "request": request_body})
         assert result.is_error
         assert FakeEngineProcess.instances == []
 
 
-@pytest.mark.anyio
-@pytest.mark.parametrize("engine", ["pflotran", "ONNX", ["PFloTran"], None])
+@pytest.mark.parametrize("engine", ["pflotran", ONNX, [PFLOTRAN], None])
 async def test_engine_is_required_and_spelled_exactly(manager, engine):
     """setup and get_chemistry need one exact engine name before any engine starts."""
     async with Client(create_server(manager)) as client:
         for tool in ("setup", "get_chemistry"):
-            arguments = {"case": "calcite-short"}
+            arguments = {"case": CALCITE_SHORT}
             if engine is not None:
                 arguments["engine"] = engine
             result = await client.call_tool(tool, arguments)

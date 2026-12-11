@@ -3,11 +3,16 @@
 import json
 import shutil
 
+from pydantic import ValidationError
 import pytest
 
-from run_batch_chem_case import prepare_case
+from mcp_alquimia.cases.registry import ONNX, PFLOTRAN
+from mcp_alquimia.requests.setup import SetupRequest
 from mcp_alquimia.simulation.engine_client import AlquimiaEngineProcess, EngineCommandError
-from subprocess_test_utils import ONNX_EX8, assert_history_matches_driver, run_original_driver
+
+from run_batch_chem_case import prepare_case
+from shared_test_data import CALCITE_SHORT, ONNX_EX8
+from subprocess_test_utils import assert_history_matches_driver, run_original_driver
 
 
 pytestmark = pytest.mark.native
@@ -139,7 +144,7 @@ def test_protocol_errors_shutdown(
     """Reject invalid engines and command order before native initialization."""
     run_dir = tmp_path / "protocol"
     if operation == "setup":
-        arguments = {**prepare_case(repository_root, run_dir, "calcite-short", "PFloTran"), **arguments}
+        arguments = {**prepare_case(repository_root, run_dir, CALCITE_SHORT, PFLOTRAN), **arguments}
     else:
         run_dir.mkdir()
     with AlquimiaEngineProcess(engine_process_executable, run_dir) as process:
@@ -147,6 +152,43 @@ def test_protocol_errors_shutdown(
             process.request(operation, **arguments)
         assert str(run_dir / "engine_output.log") in str(caught.value)
         assert process.process.poll() == 0
+
+
+# One value per bound that the C Setup() range check rejects.
+OUT_OF_RANGE_SETUP = [
+    pytest.param("density", 0.0, id="zero-density"),
+    pytest.param("temperature", -300.0, id="below-absolute-zero"),
+    pytest.param("pressure", 0.0, id="zero-pressure"),
+    pytest.param("porosity", 0.0, id="zero-porosity"),
+    pytest.param("porosity", 1.5, id="porosity-above-one"),
+    pytest.param("volume", 0.0, id="zero-volume"),
+    pytest.param("saturation", 0.0, id="zero-saturation"),
+    pytest.param("saturation", 1.5, id="saturation-above-one"),
+]
+
+
+@pytest.mark.parametrize("field, value", OUT_OF_RANGE_SETUP)
+def test_setup_ranges_rejected_by_c_are_rejected_by_setup_request(
+    repository_root,
+    engine_process_executable,
+    tmp_path,
+    field,
+    value
+    ):
+    """C Setup() re-checks physical ranges; SetupRequest must be at least as strict.
+
+    Each value is sent straight to the engine process, bypassing pydantic, and must
+    also fail SetupRequest validation. C only rejects temperatures at or below
+    -273.15 degC, so -300 is the one temperature both must reject.
+    """
+    run_dir = tmp_path / "setup_range"
+    arguments = {**prepare_case(repository_root, run_dir, CALCITE_SHORT, PFLOTRAN), field: value}
+
+    with AlquimiaEngineProcess(engine_process_executable, run_dir) as process:
+        with pytest.raises(EngineCommandError, match="outside supported range"):
+            process.request("setup", **arguments)
+    with pytest.raises(ValidationError, match=field):
+        SetupRequest(**{field: value})
 
 
 @pytest.mark.parametrize("parameters, message", [
@@ -192,7 +234,7 @@ def test_malformed_protocol_is_reported(engine_process_executable, tmp_path):
 def test_onnx_inference_failure_is_reported(repository_root, engine_process_executable, tmp_path):
     """ONNX inference errors remain fatal despite having no convergence flag."""
     run_dir = tmp_path / "runtime_failure"
-    setup = prepare_case(repository_root, run_dir, ONNX_EX8, "ONNX")
+    setup = prepare_case(repository_root, run_dir, ONNX_EX8, ONNX)
     source = repository_root / "unit_tests/onnx_test_cases/deterministic"
     config = json.loads((source / "runtime_failure.json").read_text())
     config["conditions"] = {"initial": {"runtime_input_0": 1, "runtime_input_1": 2}}

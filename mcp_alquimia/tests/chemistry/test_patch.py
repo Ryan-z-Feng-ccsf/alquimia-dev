@@ -4,6 +4,7 @@ import difflib
 
 import pytest
 
+from mcp_alquimia.cases.registry import CRUNCHFLOW, ONNX, PFLOTRAN
 from mcp_alquimia.chemistry.input_document import InputDocument
 from mcp_alquimia.chemistry.patch import patch_chemistry, read_chemistry
 from mcp_alquimia.requests.setup import ChemistryRequest
@@ -15,7 +16,7 @@ POROSITY = 0.5
 def benchmark_inputs(repository_root):
     """Every PFLOTRAN and CrunchFlow input under benchmarks/batch_chem with its engine."""
     for path in sorted((repository_root / "benchmarks/batch_chem").glob("*/*.in")):
-        yield path, "CrunchFlow" if "crunch" in path.name else "PFloTran"
+        yield path, CRUNCHFLOW if "crunch" in path.name else PFLOTRAN
 
 
 def changed_lines(before: str, after: str) -> list[str]:
@@ -106,10 +107,10 @@ def test_scoped_lookup_ignores_other_blocks(tmp_path):
         "    Calcite 0.2 1.0 cm^2/cm^3\n"
         "  /\n"
         "END\n")
-    summary = read_chemistry(staged_path, "PFloTran", "initial", 1000.0)
+    summary = read_chemistry(staged_path, PFLOTRAN, "initial", 1000.0)
     assert summary["minerals"] == {"Calcite": {"volume_fraction": 0.2, "surface_area": 100.0}}
     assert summary["rates"] == {"Calcite": 1e-13}
-    patch_chemistry(staged_path, "PFloTran", "initial", ChemistryRequest.model_validate(
+    patch_chemistry(staged_path, PFLOTRAN, "initial", ChemistryRequest.model_validate(
         {"minerals": {"Calcite": {"volume_fraction": 0.3, "surface_area": 50.0}},
          "rates": {"Calcite": 1e-10}}), 1000.0, POROSITY)
     text = staged_path.read_text()
@@ -130,7 +131,7 @@ def test_unknown_names_are_rejected_without_writing(repository_root, tmp_path, e
     staged_path = tmp_path / source.name
     staged_path.write_text(source.read_text())
     with pytest.raises(ValueError, match=message):
-        patch_chemistry(staged_path, "CrunchFlow", "initial",
+        patch_chemistry(staged_path, CRUNCHFLOW, "initial",
                         ChemistryRequest.model_validate(edit), DENSITY, POROSITY)
     assert staged_path.read_text() == source.read_text()
 
@@ -140,7 +141,7 @@ def test_constraints_without_a_value_cannot_be_edited(repository_root, tmp_path)
     source = repository_root / "benchmarks/batch_chem/crunchflow/surface-complexation-2-crunch.in"
     staged_path = tmp_path / source.name
     staged_path.write_text(source.read_text())
-    summary = read_chemistry(staged_path, "CrunchFlow", "initial", DENSITY)
+    summary = read_chemistry(staged_path, CRUNCHFLOW, "initial", DENSITY)
     assert summary["aqueous"]["Na+"] == {"constraint": "charge", "value": None}
     assert summary["aqueous"]["Cl-"] == {
         "constraint": "mineral", "value": None, "associated": "Halite"
@@ -151,7 +152,7 @@ def test_constraints_without_a_value_cannot_be_edited(repository_root, tmp_path)
         with pytest.raises(ValueError, match="no editable value"):
             patch_chemistry(
                 staged_path,
-                "CrunchFlow",
+                CRUNCHFLOW,
                 "initial",
                 ChemistryRequest(aqueous={name: 1e-3}),
                 DENSITY,
@@ -159,7 +160,7 @@ def test_constraints_without_a_value_cannot_be_edited(repository_root, tmp_path)
             )
     patch_chemistry(
         staged_path,
-        "CrunchFlow",
+        CRUNCHFLOW,
         "initial",
         ChemistryRequest(aqueous={"H+": 7.5}),
         DENSITY,
@@ -173,9 +174,9 @@ def test_unknown_condition_and_engine(repository_root):
     """Reading a condition the input lacks, or an ONNX config, fails clearly."""
     source = repository_root / "benchmarks/batch_chem/pflotran/calcite-short-pflotran.in"
     with pytest.raises(ValueError, match="No CONSTRAINT 'driver_ic'"):
-        read_chemistry(source, "PFloTran", "driver_ic", DENSITY)
+        read_chemistry(source, PFLOTRAN, "driver_ic", DENSITY)
     with pytest.raises(ValueError, match="not ONNX"):
-        read_chemistry(source, "ONNX", "initial", DENSITY)
+        read_chemistry(source, ONNX, "initial", DENSITY)
 
 
 def test_out_of_range_values_are_rejected_without_writing(repository_root, tmp_path):
@@ -186,7 +187,7 @@ def test_out_of_range_values_are_rejected_without_writing(repository_root, tmp_p
     with pytest.raises(ValueError, match=r"H\+ \(pH constraint\) 19 .*\[0, 14\]"):
         patch_chemistry(
             staged_path,
-            "PFloTran",
+            PFLOTRAN,
             "initial",
             ChemistryRequest(aqueous={"H+": 19.0}),
             DENSITY,
@@ -198,7 +199,7 @@ def test_out_of_range_values_are_rejected_without_writing(repository_root, tmp_p
     with pytest.raises(ValueError, match="exceed the bulk volume"):
         patch_chemistry(
             calcite_path,
-            "PFloTran",
+            PFLOTRAN,
             "initial",
             ChemistryRequest.model_validate(
                 {"minerals": {"Calcite": {"volume_fraction": 0.6}}}
@@ -210,7 +211,7 @@ def test_out_of_range_values_are_rejected_without_writing(repository_root, tmp_p
     with pytest.raises(ValueError, match="exceed the bulk volume"):
         patch_chemistry(
             calcite_path,
-            "PFloTran",
+            PFLOTRAN,
             "initial",
             ChemistryRequest(),
             DENSITY,
@@ -227,12 +228,12 @@ def test_atypical_values_are_written_and_reported(repository_root, tmp_path):
     staged_path.write_text(source.read_text())
     warnings = patch_chemistry(
         staged_path,
-        "CrunchFlow",
+        CRUNCHFLOW,
         "initial",
         ChemistryRequest(aqueous={"H+": 13.0}),
         DENSITY,
         POROSITY
     )
     assert len(warnings) == 1 and "H+ (pH constraint) 13" in warnings[0]
-    assert read_chemistry(staged_path, "CrunchFlow", "initial", DENSITY)["aqueous"]["H+"] == {
+    assert read_chemistry(staged_path, CRUNCHFLOW, "initial", DENSITY)["aqueous"]["H+"] == {
         "constraint": "pH", "value": 13.0}

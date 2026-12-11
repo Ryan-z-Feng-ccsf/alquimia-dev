@@ -1,76 +1,10 @@
-"""Shared benchmark cases and original-driver comparisons for subprocess tests."""
+"""Run the original batch_chem driver and compare its output with subprocess results."""
 
 import ast
-from collections.abc import Callable
 import configparser
-from dataclasses import dataclass
-import functools
 import subprocess
 
 import pytest
-
-from mcp_alquimia.cases.registry import CaseSpec, EngineInput, get_case
-from run_batch_chem_case import prepare_case, run_batch_chem_case
-from mcp_alquimia.requests.setup import SetupRequest
-
-# ONNX models are not served by list_cases; this mirrors ex8-nn-batch1.cfg for tests.
-ONNX_EX8 = CaseSpec(
-    "ex8-nn-batch1",
-    (EngineInput("ONNX", "onnx/ex8_nn_batch1.json"),),
-    dt=864000.0,
-    max_steps=100)
-
-
-@dataclass(frozen=True)
-class EngineCase:
-    """Describe a benchmark independently of its native or Python test layer.
-
-    Attributes:
-        name: Readable pytest case ID.
-        case: Registered case name or test-defined case.
-        engine: Engine of the case to run.
-        config: Original-driver cfg stem under benchmarks/batch_chem.
-        max_steps: Expected default number of reaction steps.
-        request: Settings the benchmark needs beyond the defaults.
-    """
-
-    name: str
-    case: str | CaseSpec
-    engine: str
-    config: str
-    max_steps: int
-    request: SetupRequest | None = None
-
-    @property
-    def spec(self):
-        """The case definition, registered or test-defined."""
-        return get_case(self.case) if isinstance(self.case, str) else self.case
-
-    @property
-    def prepare(self):
-        """Stage inputs and return native setup arguments: (repository, run_dir)."""
-        return functools.partial(
-            prepare_case, case=self.case, engine=self.engine, request=self.request)
-
-    @property
-    def run(self):
-        """Execute the benchmark: (repository, executable, run_dir, **options)."""
-        return functools.partial(
-            run_batch_chem_case, case=self.case, engine=self.engine, request=self.request)
-
-    @property
-    def config_name(self):
-        """Original-driver config under benchmarks/batch_chem."""
-        return f"{self.config}.cfg"
-
-
-ENGINE_CASES = (
-    EngineCase("pflotran-calcite", "calcite-short", "PFloTran", "pflotran/calcite-short-pc-pflotran", 50),
-    EngineCase("crunchflow-calcite", "calcite-short", "CrunchFlow", "crunchflow/calcite-short-cc-crunch", 50),
-    # ex8-nn-batch1.cfg runs at porosity 0.25
-    EngineCase("onnx-ex8", ONNX_EX8, "ONNX", "onnx/ex8-nn-batch1", 100,
-               SetupRequest(porosity=0.25)),
-)
 
 
 def run_original_driver(engine_case, repository, executable, run_dir):
