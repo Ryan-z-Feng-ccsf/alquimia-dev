@@ -42,7 +42,7 @@ async def smoke(image: str, docker_host: str | None, output: Path) -> dict:
     async with Client(StdioServerParameters(command=sys.executable, args=args),
                       read_timeout_seconds=60) as client:
         tools = await client.list_tools()
-        assert len(tools.tools) == 7
+        assert len(tools.tools) == 8
         # The image ships the knowledge base index for every source
         for collection in ("pflotran", "crunchflow", "alquimia"):
             found = payload(await client.call_tool(
