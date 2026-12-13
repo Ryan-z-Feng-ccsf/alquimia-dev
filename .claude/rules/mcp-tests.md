@@ -20,7 +20,9 @@ paths:
   test-only values (case names such as `CALCITE_SHORT`, shared sample data, `EngineCase`,
   `ENGINE_CASES`) in `tests/shared_test_data.py`. `subprocess_test_utils.py` holds only
   subprocess runners; `mcp_tool_result.py` holds `payload()`.
-- Parametrize over constants, never engine or case string literals.
+- Parametrize over constants, never engine or case string literals. The one exception is the
+  `CFG` table in `tests/mcp_alquimia/cases/test_registry.py`, which checks the registry against
+  independently written names.
 - Order: module docstring, imports, `pytestmark`, constants, fixtures, tests.
 - One blank line separates acting from asserting; no `# Arrange` / `# Act` comments.
 

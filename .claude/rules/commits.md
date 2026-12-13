@@ -1,6 +1,8 @@
 # Commits
 
 - Commit only when the user explicitly asks. Never commit, amend or push on your own.
+- `.githooks/commit-msg` enforces this format. A new clone enables it once with
+  `git config core.hooksPath .githooks`.
 - Use this format for every commit in the repository, whatever the scope:
 
 ```

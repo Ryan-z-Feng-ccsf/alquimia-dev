@@ -36,3 +36,14 @@ uv run mcp-alquimia                                           # stdio server
   `docs/README.md`; it writes `build/mcp_alquimia/manual_index.sqlite`.
 - Test reports go to `build/mcp_alquimia/test_reports/`.
 - Container: `containers/Dockerfile`; see `containers/README.md`.
+
+## Checks
+
+A `PostToolUse` hook (`.claude/hooks/check_mcp_edit.sh`) checks every edited file under
+`mcp_alquimia/` and reports failures back; fix them before moving on. Before asking for a
+commit, run:
+
+```bash
+uv run --group lint ruff check src scripts build_tools tests
+.venv/bin/python build_tools/check_conventions.py --diff $(git diff --name-only HEAD -- . | sed 's|^mcp_alquimia/||')
+```

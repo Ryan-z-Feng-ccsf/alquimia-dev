@@ -30,6 +30,19 @@ markers = [
 ]
 
 [dependency-groups]
+lint = [
+    "ruff>=0.17.7",
+]
 test = [
     "pytest>=8",
 ]
+
+[tool.ruff.lint]
+select = ["N", "D", "F"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+# A tool docstring's first paragraph is its whole description (server/schema.py)
+"src/mcp_alquimia/server/*_tools.py" = ["D205"]
