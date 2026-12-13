@@ -9,6 +9,13 @@ from mcp_alquimia.requests.setup import SetupRequest
 from run_batch_chem_case import prepare_case, run_batch_chem_case
 
 CALCITE_SHORT = "calcite-short"
+CALCITE_CO2 = "calcite-co2"
+CALCITE_VF = "calcite-vf"
+GENERAL_REACTION = "general-reaction"
+ION_EXCHANGE_VALOCCHI = "ion-exchange-valocchi"
+ISOTHERMS = "isotherms"
+MICROBIAL = "microbial"
+SURFACE_COMPLEXATION_2 = "surface-complexation-2"
 
 # ONNX models are not served by list_cases; this mirrors ex8-nn-batch1.cfg for tests.
 ONNX_EX8 = CaseSpec(

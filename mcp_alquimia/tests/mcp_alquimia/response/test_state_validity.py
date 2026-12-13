@@ -52,7 +52,7 @@ def test_crunchflow_negative_h_total_is_legitimate():
 
 
 def test_nonpositive_activity_or_free_ion_with_a_total_is_flagged():
-    """gamma <= 0, or no free ion while the total is positive, is impossible."""
+    """Gamma <= 0, or no free ion while the total is positive, is impossible."""
     raw = {**RAW, "primary_activity_coeff": [0.99, 0.0]}
     assert "activity coefficient" in state_warnings(raw, METADATA, PFLOTRAN)[0]
     raw = {**RAW, "primary_free_ion_concentration": [5.0e-04, 0.0]}
@@ -85,8 +85,10 @@ def test_absent_undersaturated_mineral_cannot_dissolve():
 
 
 def test_negative_total_is_impossible_except_for_signed_components():
-    """Only components used with negative coefficients, such as H+ and O2(aq), may have
-    a negative total; a negative Ca++ total is an engine error on any engine."""
+    """Only components with negative coefficients, such as H+ and O2(aq), may be negative.
+
+    A negative Ca++ total is an engine error on any engine.
+    """
     raw = {
         **RAW,
         "total_mobile": [1.0e-03, -1.0e-06],

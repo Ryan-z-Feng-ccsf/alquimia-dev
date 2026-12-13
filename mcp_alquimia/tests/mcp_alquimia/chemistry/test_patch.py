@@ -180,7 +180,7 @@ def test_unknown_condition_and_engine(repository_root):
 
 
 def test_out_of_range_values_are_rejected_without_writing(repository_root, tmp_path):
-    """pH 19 or minerals filling the pores fail before the staged input changes."""
+    """PH 19 or minerals filling the pores fail before the staged input changes."""
     source = repository_root / "benchmarks/batch_chem/pflotran/surface-complexation-2-pflotran.in"
     staged_path = tmp_path / source.name
     staged_path.write_text(source.read_text())

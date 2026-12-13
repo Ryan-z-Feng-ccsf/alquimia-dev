@@ -99,7 +99,7 @@ int main(int argc, char** argv)
       exit_code = EXIT_FAILURE;
       break;
     }
-    
+
     // Parse JSON to cJSON object
     cJSON* request = cJSON_ParseWithOpts(line, NULL, true);
     const char* operation = EngineProcessJsonToString(request, "operation");

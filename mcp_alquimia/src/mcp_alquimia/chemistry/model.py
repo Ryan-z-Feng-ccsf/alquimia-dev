@@ -1,5 +1,7 @@
-"""Editable chemistry read from an input: values in engine-independent units, each
-linked to the token it was read from."""
+"""Editable chemistry read from an input, in engine-independent units.
+
+Each value is linked to the token it was read from.
+"""
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -11,8 +13,7 @@ from .input_document import InputDocument, Line
 
 @dataclass
 class Field:
-    """
-    Represents an editable numerical parameter within the configuration file.
+    """Represents an editable numerical parameter within the configuration file.
 
     This class acts as a precise pointer to a specific token in the document. 
     It stores the token's exact location, its current value in standardized units, 
@@ -33,8 +34,7 @@ class Field:
     encode: Callable[[float], float]
 
     def write(self, document: InputDocument, value: float) -> None:
-        """
-        Updates the document with a new value for this field.
+        """Updates the document with a new value for this field.
 
         This method accepts a value in engine-independent units, applies the `encode` 
         function to convert it to the engine's expected units, formats it as a string, 
@@ -53,8 +53,7 @@ class Field:
 
 @dataclass
 class Aqueous:
-    """
-    Configuration for an aqueous primary species constraint.
+    """Configuration for an aqueous primary species constraint.
 
     Defines how an aqueous species is constrained in an initial or boundary condition 
     (e.g., set by total concentration, fixed pH, or equilibrium with a mineral/gas).
@@ -75,8 +74,7 @@ class Aqueous:
 
 @dataclass
 class Mineral:
-    """
-    Configuration for a solid phase mineral in an initial condition.
+    """Configuration for a solid phase mineral in an initial condition.
 
     Tracks the physical properties of a mineral within a specific spatial zone 
     or condition block.
@@ -94,8 +92,7 @@ class Mineral:
 
 @dataclass
 class Chemistry:
-    """
-    Represents the editable chemical configuration of a specific simulation condition.
+    """Represents the editable chemical configuration of a specific simulation condition.
 
     This data class acts as a unified container for all parsed chemical parameters 
     (aqueous species, solid minerals, and kinetic rates) belonging to a single 
@@ -118,8 +115,7 @@ class Chemistry:
     rates: dict[str, Field | None] = field(default_factory=dict)
 
     def describe(self) -> dict[str, Any]:
-        """
-        Generates a JSON-serializable dictionary summarizing the chemical state.
+        """Generates a JSON-serializable dictionary summarizing the chemical state.
 
         Extracts the current values and constraints of all aqueous species, minerals, 
         and kinetic rates, outputting them in engine-independent standard units. 
@@ -174,8 +170,7 @@ class Chemistry:
 
 
 def number_field(line: Line, position: int, factor: float = 1.0) -> Field | None:
-    """
-    Extracts a numerical token from a line and wraps it in an editable Field object.
+    """Extracts a numerical token from a line and wraps it in an editable Field object.
 
     This helper function parses the token at the specified position. It applies a 
     scaling conversion (using the provided factor) to translate the engine-specific 

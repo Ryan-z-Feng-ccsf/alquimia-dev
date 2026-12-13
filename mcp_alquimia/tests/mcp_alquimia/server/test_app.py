@@ -16,7 +16,7 @@ from mcp_alquimia.simulation.engine_client import EngineProcessError
 from mcp_alquimia.simulation.sessions import SessionManager
 
 from fake_engine_process import FakeEngineProcess
-from shared_test_data import CALCITE_SHORT
+from shared_test_data import CALCITE_CO2, CALCITE_SHORT, ISOTHERMS, MICROBIAL, SURFACE_COMPLEXATION_2
 
 pytestmark = pytest.mark.anyio
 
@@ -43,7 +43,7 @@ async def test_discovery_and_missing_runtime(call, repository_root, tmp_path):
         assert "time_config" not in tools["react"].input_schema.get("required", [])
         names = set((await call(client, "list_cases"))["cases"])
         # Check subset; cfg stems and ONNX fixtures are not served
-        assert {CALCITE_SHORT, "microbial", "calcite-co2"} <= names
+        assert {CALCITE_SHORT, MICROBIAL, CALCITE_CO2} <= names
         assert not {"calcite-short-pc-pflotran", "ex8-nn-batch1"} & names
         error = await client.call_tool("setup", {"case": CALCITE_SHORT, "engine": PFLOTRAN})
         assert error.is_error
@@ -55,7 +55,7 @@ async def test_sessions_lifecycle_isolation_and_disconnect(call, manager):
     """Separate sessions retain separate states; disconnect reaps open processes."""
     async with Client(create_server(manager)) as client:
         first = await call(client, "setup", case=CALCITE_SHORT, engine=PFLOTRAN)
-        second = await call(client, "setup", case="microbial", engine=PFLOTRAN)
+        second = await call(client, "setup", case=MICROBIAL, engine=PFLOTRAN)
         a, b = first["session_id"], second["session_id"]
         assert a != b
         limited = await client.call_tool(
@@ -101,7 +101,7 @@ async def test_invalid_arguments_preserve_session(call, manager):
     async with Client(create_server(manager)) as client:
         bad_case = await client.call_tool("setup", {"case": "arbitrary-file"})
         assert bad_case.is_error
-        bad_engine = await client.call_tool("setup", {"case": "microbial", "engine": CRUNCHFLOW})
+        bad_engine = await client.call_tool("setup", {"case": MICROBIAL, "engine": CRUNCHFLOW})
         assert bad_engine.is_error and "no CrunchFlow input" in bad_engine.content[0].text
         assert not manager.run_root.exists()
         setup = await call(client, "setup", case=CALCITE_SHORT, engine=PFLOTRAN)
@@ -160,7 +160,6 @@ async def test_cleanup_continues_after_one_close_failure(call, manager, monkeypa
 
 async def test_cancelled_setup_does_not_orphan_process(manager, monkeypatch):
     """An in-flight setup remains owned when its client cancels and disconnects."""
-    
     # Flags to pause and resume the background thread
     started = threading.Event()
     release = threading.Event()
@@ -329,32 +328,32 @@ async def test_chemistry_is_listed_and_patched_into_the_session_input(call, mana
         assert saved["request"]["chemistry"]["minerals"] == {
             "Calcite": {"volume_fraction": 0.1}}
         # Species B is defined only in the PFLOTRAN isotherms input
-        assert "B" in (await call(client, "get_chemistry", case="isotherms",
+        assert "B" in (await call(client, "get_chemistry", case=ISOTHERMS,
                                   engine=PFLOTRAN))["aqueous"]
         refused = await client.call_tool("setup", {
-            "case": "isotherms", "engine": CRUNCHFLOW,
+            "case": ISOTHERMS, "engine": CRUNCHFLOW,
             "request": {"chemistry": {"aqueous": {"B": 1e-3}}}})
         assert refused.is_error and "no aqueous species 'B'" in refused.content[0].text
-        accepted = await call(client, "setup", case="isotherms", engine=PFLOTRAN,
+        accepted = await call(client, "setup", case=ISOTHERMS, engine=PFLOTRAN,
                               request={"chemistry": {"aqueous": {"B": 1e-3}}})
         assert accepted["engine"] == PFLOTRAN
         assert len(FakeEngineProcess.instances) == 2
 
 
 async def test_chemistry_limits_reject_before_launch_and_warn_when_atypical(call, manager):
-    """pH 19 never reaches an engine; pH 13 runs and the response says it is atypical."""
+    """PH 19 never reaches an engine; pH 13 runs and the response says it is atypical."""
     async with Client(create_server(manager)) as client:
         chemistry = await call(
             client,
             "get_chemistry",
-            case="surface-complexation-2",
+            case=SURFACE_COMPLEXATION_2,
             engine=PFLOTRAN
         )
         assert chemistry["limits"]["pH"]["max"] == 14.0
         refused = await client.call_tool(
             "setup",
             {
-            "case": "surface-complexation-2", "engine": PFLOTRAN,
+            "case": SURFACE_COMPLEXATION_2, "engine": PFLOTRAN,
             "request": {"chemistry": {"aqueous": {"H+": 19}}}
             }
         )
@@ -363,7 +362,7 @@ async def test_chemistry_limits_reject_before_launch_and_warn_when_atypical(call
         session = await call(
             client,
             "setup",
-            case="surface-complexation-2",
+            case=SURFACE_COMPLEXATION_2,
             engine=PFLOTRAN,
             request={"chemistry": {"aqueous": {"H+": 13}}}
         )
@@ -489,7 +488,7 @@ async def test_validation_error_becomes_tool_error_with_field_details(manager, m
 
 @pytest.mark.parametrize("request_body", [{"dt": 5.0}, {"max_steps": 2}])
 async def test_setup_rejects_time_config_fields(manager, request_body):
-    """dt and max_steps belong to react's time_config, not setup's request."""
+    """Dt and max_steps belong to react's time_config, not setup's request."""
     async with Client(create_server(manager)) as client:
         result = await client.call_tool(
             "setup", {"case": CALCITE_SHORT, "engine": PFLOTRAN, "request": request_body})
@@ -499,7 +498,7 @@ async def test_setup_rejects_time_config_fields(manager, request_body):
 
 @pytest.mark.parametrize("engine", ["pflotran", ONNX, [PFLOTRAN], None])
 async def test_engine_is_required_and_spelled_exactly(manager, engine):
-    """setup and get_chemistry need one exact engine name before any engine starts."""
+    """Setup and get_chemistry need one exact engine name before any engine starts."""
     async with Client(create_server(manager)) as client:
         for tool in ("setup", "get_chemistry"):
             arguments = {"case": CALCITE_SHORT}

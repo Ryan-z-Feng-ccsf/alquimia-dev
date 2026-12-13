@@ -100,6 +100,6 @@ def test_lenient_numbers_keep_their_ranges_in_the_schema_and_in_validation():
 
 @pytest.mark.parametrize("model", [SetupRequest, TimeConfigRequest])
 def test_request_schemas_use_only_standard_range_keywords(model):
-    """pydantic writes gt/ge/lt/le when a range sits on top of a BeforeValidator."""
+    """Pydantic writes gt/ge/lt/le when a range sits on top of a BeforeValidator."""
     text = json.dumps(model.model_json_schema())
     assert not re.search(r'"(gt|ge|lt|le)":', text), text

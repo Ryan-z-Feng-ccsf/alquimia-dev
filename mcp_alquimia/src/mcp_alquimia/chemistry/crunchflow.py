@@ -15,8 +15,7 @@ _CRUNCH_UNITS = {"mol/kg": 1.0, "mmol/kg": 1e3, "umol/kg": 1e6, "micromol/kg": 1
 def read_crunchflow(
     document: InputDocument, condition_name: str, water_density: float
 ) -> Chemistry:
-    """
-    Read a CrunchFlow Condition and the -rate options of its MINERALS block.
+    """Read a CrunchFlow Condition and the -rate options of its MINERALS block.
 
     Extracts the aqueous species, mineral volume fractions, and surface areas 
     from the specified CONDITION block. It also scans the global MINERALS block 
@@ -82,7 +81,6 @@ def read_crunchflow(
         >>> chem.rates["Quartz"] is None
         True
     """
-    
     # Find "CONDITION" child block
     block = document.root.find("CONDITION", condition_name)
     if block is None:
@@ -167,8 +165,7 @@ def read_crunchflow(
 
 
 def _crunch_aqueous(line: Line, minerals: set[str], factor: float | None) -> Aqueous:
-    """
-    Classifies and parses a CrunchFlow primary species constraint line.
+    """Classifies and parses a CrunchFlow primary species constraint line.
 
     Analyzes the arrangement of tokens to deduce the specific thermodynamic constraint 
     applied to the aqueous species (e.g., charge balance, mineral equilibrium, gas 

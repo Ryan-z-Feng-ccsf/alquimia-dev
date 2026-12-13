@@ -31,7 +31,7 @@ _PARAGRAPH_BREAK = re.compile(r"\n\s*\n")
 
 
 def split_rst(text: str) -> list[tuple[list[str], str]]:
-    """Split reStructuredText on headings into (title path, body) pairs.
+    r"""Split reStructuredText on headings into (title path, body) pairs.
 
     Heading levels follow the order in which adornment styles first appear, as in
     docutils; an overlined heading is a different style from an underlined one.
@@ -39,7 +39,7 @@ def split_rst(text: str) -> list[tuple[list[str], str]]:
     Returns:
         list[tuple[list[str], str]]: A list of parsed sections.
         
-        Examples:
+    Examples:
         [
             (
                 ["Python tutorial"], 
@@ -106,12 +106,12 @@ def split_rst(text: str) -> list[tuple[list[str], str]]:
 
 
 def split_markdown(text: str) -> list[tuple[list[str], str]]:
-    """Split Markdown on ATX headings outside code fences into (title path, body) pairs.
+    r"""Split Markdown on ATX headings outside code fences into (title path, body) pairs.
 
     Returns:
         list[tuple[list[str], str]]: A list of parsed sections containing the breadcrumb path and text.
         
-        Examples:
+    Examples:
         [
             (
                 [], 
@@ -150,12 +150,12 @@ def split_markdown(text: str) -> list[tuple[list[str], str]]:
 
 
 def split_pdf(path: Path) -> list[tuple[list[str], str]]:
-    """Extract a PDF with poppler's pdftotext and return one section per page.
+    r"""Extract a PDF with poppler's pdftotext and return one section per page.
 
     Returns:
         list[tuple[list[str], str]]: A list containing the page path and extracted text.
         
-        Examples:
+    Examples:
         [
             (
                 ["manual page 1"], 
@@ -210,7 +210,7 @@ def sections_from_file(collection: str, path: Path, root: Path) -> list[dict[str
     Returns:
         list[dict[str, str]]: Rows with doc_id, collection, title, body, and source; empty sections are dropped.
         
-        Examples:
+    Examples:
         [
             {
                 "doc_id": "pflotran/getting-started/0",

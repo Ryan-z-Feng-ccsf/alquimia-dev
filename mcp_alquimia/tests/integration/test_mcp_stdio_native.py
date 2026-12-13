@@ -2,7 +2,6 @@
 
 import json
 import os
-from pathlib import Path
 import sys
 
 from mcp import Client
@@ -12,7 +11,7 @@ import pytest
 from mcp_alquimia.cases.registry import CRUNCHFLOW, PFLOTRAN
 
 from mcp_tool_result import payload
-from shared_test_data import CALCITE_SHORT
+from shared_test_data import CALCITE_CO2, CALCITE_SHORT, CALCITE_VF, GENERAL_REACTION, ION_EXCHANGE_VALOCCHI
 
 pytestmark = [pytest.mark.native, pytest.mark.anyio]
 
@@ -80,15 +79,17 @@ async def test_stdio_native_lifecycle(repository_root, engine_process_executable
 
 
 @pytest.mark.parametrize("engine, case, temperature_dependent", [
-    (PFLOTRAN, "calcite-vf", False),  # isothermal unless the input has NONISOTHERMAL
+    (PFLOTRAN, CALCITE_VF, False),  # isothermal unless the input has NONISOTHERMAL
     # RunIsothermal is read only from the TEMPERATURE block; this input sets it in RUNTIME
     (CRUNCHFLOW, CALCITE_SHORT, True),
 ])
 async def test_stdio_native_reports_false_functionality_flags(
     repository_root, engine_process_executable, tmp_path, engine, case, temperature_dependent
 ):
-    """State shows only the engine functionality flags that are false; setup warns when a
-    setting the client changed is one the engine ignores."""
+    """State shows only the engine functionality flags that are false.
+
+    Setup warns when a setting the client changed is one the engine ignores.
+    """
     parameters = server_parameters(repository_root, engine_process_executable, tmp_path)
     request = {"temperature": 15.0, "aqueous_pressure": 2e5}
     async with Client(parameters, read_timeout_seconds=30) as client:
@@ -144,14 +145,16 @@ async def test_stdio_native_chemistry_compared_across_sessions(
 async def test_stdio_native_auxiliary_output_follows_the_null_rule(
     repository_root, engine_process_executable, tmp_path
 ):
-    """Both engines agree on saturation index and mineral rate once converted to
-    common scales; unavailable fields are null with a reason, never 0."""
+    """Both engines agree on saturation index and mineral rate on common scales.
+
+    Unavailable fields are null with a reason, never 0.
+    """
     parameters = server_parameters(repository_root, engine_process_executable, tmp_path)
     states, speciation = {}, {}
     async with Client(parameters, read_timeout_seconds=30) as client:
         for engine in (PFLOTRAN, CRUNCHFLOW):
             setup = payload(await client.call_tool(
-                "setup", {"case": "calcite-vf", "engine": engine}
+                "setup", {"case": CALCITE_VF, "engine": engine}
                 )
             )
             session_id = setup["session_id"]
@@ -166,17 +169,17 @@ async def test_stdio_native_auxiliary_output_follows_the_null_rule(
             )
             await client.call_tool("close", {"session_id": session_id})
         exchange = payload(await client.call_tool(
-            "setup", {"case": "ion-exchange-valocchi", "engine": PFLOTRAN}
+            "setup", {"case": ION_EXCHANGE_VALOCCHI, "engine": PFLOTRAN}
             )
         )
         await client.call_tool("close", {"session_id": exchange["session_id"]})
         kinetic = payload(await client.call_tool(
-            "setup", {"case": "general-reaction", "engine": PFLOTRAN}
+            "setup", {"case": GENERAL_REACTION, "engine": PFLOTRAN}
             )
         )
         await client.call_tool("close", {"session_id": kinetic["session_id"]})
         gas = payload(await client.call_tool(
-            "setup", {"case": "calcite-co2", "engine": CRUNCHFLOW}
+            "setup", {"case": CALCITE_CO2, "engine": CRUNCHFLOW}
             )
         )
         await client.call_tool("close", {"session_id": gas["session_id"]})
@@ -203,8 +206,11 @@ async def test_stdio_native_auxiliary_output_follows_the_null_rule(
 async def test_stdio_native_pflotran_freezes_a_negative_h_total(
     repository_root, engine_process_executable, tmp_path
 ):
-    """calcite-short's H+ total is negative, which is valid chemistry. CrunchFlow updates
-    it as calcite dissolves; PFLOTRAN restores it every step and the response warns."""
+    """calcite-short's negative H+ total is valid chemistry.
+
+    CrunchFlow updates it as calcite dissolves; PFLOTRAN restores it every step and the
+    response warns.
+    """
     parameters = server_parameters(repository_root, engine_process_executable, tmp_path)
     totals, warnings = {}, {}
     async with Client(parameters, read_timeout_seconds=30) as client:

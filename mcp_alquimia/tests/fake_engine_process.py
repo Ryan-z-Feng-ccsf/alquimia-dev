@@ -12,6 +12,7 @@ class FakeEngineProcess:
     fail_operation = None
 
     def __init__(self, executable, run_dir, timeout):
+        """Record the run directory and start with no time, steps or setup."""
         self.run_dir = run_dir
         self.closed = False
         self.time = 0

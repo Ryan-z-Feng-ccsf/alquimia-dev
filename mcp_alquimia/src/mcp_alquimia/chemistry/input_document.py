@@ -25,8 +25,7 @@ _BLOCK_END = {"/", "END"}
 
 @dataclass
 class Line:
-    """
-    Represents a single physical line from a .in file.
+    """Represents a single physical line from a .in file.
 
     This data class stores the original text and the positional coordinates (spans) 
     of its executable tokens. By storing spans rather than just the extracted words, 
@@ -46,8 +45,7 @@ class Line:
 
     @property
     def tokens(self) -> list[str]:
-        """
-        Extracts the actual string values of the tokens from the line.
+        """Extracts the actual string values of the tokens from the line.
 
         Slices the original text using the recorded character spans. The returned 
         list excludes any whitespace and inline comments.
@@ -59,8 +57,7 @@ class Line:
 
     @property
     def keyword(self) -> str:
-        """
-        Identifies the primary command or keyword of the line.
+        """Identifies the primary command or keyword of the line.
 
         Extracts the very first token on the line and converts it to uppercase 
         for standardized comparison. This is typically used to identify block headers 
@@ -75,8 +72,7 @@ class Line:
 
 @dataclass
 class Block:
-    """
-    Represents a hierarchical keyword block within the .in file.
+    """Represents a hierarchical keyword block within the .in file.
 
     A block consists of a header line (which initiates the block), a sequence of 
     child elements (which can be individual lines or nested sub-blocks), and an 
@@ -95,8 +91,7 @@ class Block:
 
     @property
     def keyword(self) -> str:
-        """
-        Retrieves the primary command or keyword of the block's header.
+        """Retrieves the primary command or keyword of the block's header.
 
         Returns:
             str: The first token of the header line, converted to uppercase 
@@ -106,8 +101,7 @@ class Block:
 
     @property
     def name(self) -> str | None:
-        """
-        Retrieves the secondary identifier or name of the block, if present.
+        """Retrieves the secondary identifier or name of the block, if present.
 
         Many configuration blocks use the second token as a custom identifier 
         (e.g., "initial" in "CONSTRAINT initial").
@@ -120,8 +114,7 @@ class Block:
         return tokens[1] if len(tokens) > 1 else None
 
     def blocks(self) -> Iterator["Block"]:
-        """
-        Iterates over the direct child elements that are nested blocks.
+        """Iterates over the direct child elements that are nested blocks.
 
         Yields:
             Iterator[Block]: A generator yielding only the `Block` instances 
@@ -130,8 +123,7 @@ class Block:
         return (child for child in self.children if isinstance(child, Block))
 
     def lines(self) -> Iterator[Line]:
-        """
-        Iterates over the direct child elements that are executable lines.
+        """Iterates over the direct child elements that are executable lines.
 
         Filters out empty lines and pure comment lines by checking if the line 
         has valid token spans.
@@ -145,8 +137,7 @@ class Block:
         )
 
     def find(self, keyword: str, name: str | None = None) -> "Block | None":
-        """
-        Searches for a specific direct child block by its keyword and optional name.
+        """Searches for a specific direct child block by its keyword and optional name.
 
         The search is case-insensitive for both the keyword and the name. It only 
         scans the immediate children of this block, not deeply nested descendants.
@@ -169,8 +160,7 @@ class Block:
 
 
 class InputDocument:
-    """
-    Represents a parsed native input configuration file for geochemical engines.
+    """Represents a parsed native input configuration file for geochemical engines.
 
     This class reads the raw text of a PFLOTRAN or CrunchFlow configuration file,
     parses it into a sequence of lines and hierarchical blocks, and provides 
@@ -188,8 +178,7 @@ class InputDocument:
     """
 
     def __init__(self, text: str, engine: str):
-        """
-        Initializes the document by parsing the provided text.
+        """Initializes the document by parsing the provided text.
 
         Args:
             text (str): The complete raw text of the input configuration file.
@@ -215,8 +204,7 @@ class InputDocument:
 
     @classmethod
     def read(cls, path: Path, engine: str) -> "InputDocument":
-        """
-        Instantiates an InputDocument directly from a file path.
+        """Instantiates an InputDocument directly from a file path.
 
         Args:
             path (Path): The file system path to the configuration file.
@@ -228,8 +216,7 @@ class InputDocument:
         return cls(Path(path).read_text(), engine)
 
     def render(self) -> str:
-        """
-        Reconstructs the full file content as a single string.
+        """Reconstructs the full file content as a single string.
 
         Returns:
             str: The complete configuration file text, incorporating any modifications 
@@ -238,8 +225,7 @@ class InputDocument:
         return "".join(self._raw)
 
     def replace_token(self, line: Line, position: int, text: str) -> None:
-        """
-        Overwrites a specific token within a line while preserving surrounding text.
+        """Overwrites a specific token within a line while preserving surrounding text.
 
         This method updates the raw text array and recalculates the token spans for 
         the modified line to maintain parsing consistency.
@@ -256,8 +242,7 @@ class InputDocument:
         line.text, line.spans = updated_line.text, updated_line.spans
 
     def _parse_line(self, index: int, raw: str) -> Line:
-        """
-        Parses a raw line from the configuration file into a Line object.
+        """Parses a raw line from the configuration file into a Line object.
 
         This method strips trailing newlines, identifies inline comments based on 
         the active simulation engine (using the _COMMENT regex mapping), and isolates 
@@ -284,8 +269,7 @@ class InputDocument:
     def _parse_block(
         self, start: int, opens: Callable[[Line, int], bool], depth: int = 1
     ):
-        """
-        Constructs a hierarchical block starting at a specified line index.
+        """Constructs a hierarchical block starting at a specified line index.
 
         A new nested child block is initiated when the `opens` callback evaluates to True.
         The block (and any nested blocks) is closed when a line begins with a terminating 
@@ -319,8 +303,7 @@ class InputDocument:
         return block, index
 
     def _parse_pflotran(self) -> None:
-        """
-        Constructs the document tree structure specific to PFLOTRAN syntax.
+        """Constructs the document tree structure specific to PFLOTRAN syntax.
 
         Extracts and nests `CONSTRAINT` cards and the `MINERAL_KINETICS` block. 
         Other global cards remain as unnested lines in the root. Inside a constraint, 
@@ -371,8 +354,7 @@ class InputDocument:
             self.root.children.append(block)
 
     def _parse_crunchflow(self) -> None:
-        """
-        Constructs the document tree structure specific to CrunchFlow syntax.
+        """Constructs the document tree structure specific to CrunchFlow syntax.
 
         Extracts flat, top-level keyword blocks. In CrunchFlow, each primary module 
         (e.g., TITLE, RUNTIME) opens a single-depth block that is strictly closed 

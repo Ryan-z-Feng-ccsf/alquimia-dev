@@ -193,7 +193,7 @@ def test_only_false_functionality_flags_follow_their_field():
 
 
 def test_react_response_reports_this_call_and_cumulative_steps():
-    """steps and dt are this call's; time and total_steps count from initialization."""
+    """Steps and dt are this call's; time and total_steps count from initialization."""
     response = shape_react(
         {
             "state": RAW,
@@ -230,8 +230,10 @@ def test_react_response_warns_about_a_frozen_pflotran_total():
 
 
 def test_setup_response_hides_engine_internals_and_sends_units():
-    """The staged engine, input file and condition stay server-side; units and the
-    initial state are sent."""
+    """The staged engine, input file and condition stay server-side.
+
+    Units and the initial state are sent.
+    """
     response = shape_setup(
         {
             "session_id": "abc",

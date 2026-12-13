@@ -1,5 +1,6 @@
 """Exercise the production image with a real MCP client and inspect saved results.
-Ensure the rootless Docker daemon is running first: ./containers/start_rootless_docker.sh
+
+Ensure the rootless Docker daemon is running first: ./containers/start_rootless_docker.sh.
 """
 
 import argparse
@@ -12,7 +13,11 @@ import anyio
 from mcp import Client
 from mcp.client.stdio import StdioServerParameters
 
+from mcp_alquimia.cases.registry import PFLOTRAN
+
 from mcp_tool_result import payload
+
+from shared_test_data import CALCITE_SHORT
 
 
 async def smoke(image: str, docker_host: str | None, output: Path) -> dict:
@@ -82,7 +87,7 @@ async def smoke(image: str, docker_host: str | None, output: Path) -> dict:
                 )
 
         leftover_id = payload(await client.call_tool(
-            "setup", {"case": "calcite-short", "engine": "PFloTran"}))["session_id"]
+            "setup", {"case": CALCITE_SHORT, "engine": PFLOTRAN}))["session_id"]  # convention: allow-literal (shared_test_data needs scripts/ on the path)
     # Test the forcily exit (close all the sessions)
     saved = json.loads((output / "runs" / leftover_id / "simulation_results.json").read_text())
     assert saved["status"] == "closed"

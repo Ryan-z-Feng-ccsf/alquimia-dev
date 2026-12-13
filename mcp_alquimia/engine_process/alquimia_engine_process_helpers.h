@@ -73,7 +73,7 @@ typedef struct {
    * BatchChemDriver does for porosity. */
   double porosity;
   double temperature;
-  
+
   /* Simulation time [s] and reaction steps completed since initialization */
   double time;
   int total_steps;

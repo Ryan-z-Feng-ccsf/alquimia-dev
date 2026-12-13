@@ -91,7 +91,7 @@ def test_args_must_name_exactly_the_parameters():
     server = MCPServer("check")
 
     @server.tool()
-    async def lookup(session_id: str) -> str:
+    async def lookup(session_id: str) -> str:  # noqa: D417 (the missing entry is the test)
         """Look something up.
 
         Args:

@@ -53,6 +53,7 @@ class ManualIndex:
     """
 
     def __init__(self, path: Path):
+        """Point at the index file at path."""
         self.path = path
 
     def connect(self) -> sqlite3.Connection:

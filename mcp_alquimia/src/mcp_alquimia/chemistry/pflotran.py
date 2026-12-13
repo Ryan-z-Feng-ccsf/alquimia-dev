@@ -47,8 +47,7 @@ _PFLOTRAN_RATE_UNITS = {
 
 
 def read_pflotran(document: InputDocument, condition_name: str) -> Chemistry:
-    """
-    Read a PFLOTRAN CONSTRAINT and the MINERAL_KINETICS rate constants.
+    """Read a PFLOTRAN CONSTRAINT and the MINERAL_KINETICS rate constants.
 
     Extracts aqueous species concentrations and solid phase properties (volume 
     fraction, surface area) from the specified nested CONSTRAINT block. It also 

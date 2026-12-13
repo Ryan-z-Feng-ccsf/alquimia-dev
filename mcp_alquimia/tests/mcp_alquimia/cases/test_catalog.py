@@ -12,7 +12,7 @@ from mcp_alquimia.cases.registry import CASES, CRUNCHFLOW, ONNX, PFLOTRAN, CaseS
 from mcp_alquimia.requests.setup import SetupRequest
 from mcp_alquimia.requests.time_config import TimeConfigRequest
 
-from shared_test_data import CALCITE_SHORT
+from shared_test_data import CALCITE_CO2, CALCITE_SHORT, MICROBIAL
 
 CASE = CaseSpec("case", (EngineInput(CRUNCHFLOW, "case.in"),))
 
@@ -65,7 +65,7 @@ def test_engine_input_lookup():
     assert spec.input_for(PFLOTRAN).input_file == "pflotran/calcite-short-pflotran.in"
     assert spec.input_for("crunchflow").input_file == "crunchflow/calcite-short-crunch.in"
     with pytest.raises(ValueError, match="no CrunchFlow input; available: PFloTran"):
-        get_case("microbial").input_for(CRUNCHFLOW)
+        get_case(MICROBIAL).input_for(CRUNCHFLOW)
 
 
 def test_listing_prints_defaults_once():
@@ -79,8 +79,8 @@ def test_listing_prints_defaults_once():
         "engines": [PFLOTRAN, CRUNCHFLOW],
         "desc": get_case(CALCITE_SHORT).description,
     }
-    assert listing["cases"]["microbial"]["engines"] == [PFLOTRAN]
-    assert listing["cases"]["calcite-co2"]["engines"] == [CRUNCHFLOW]
+    assert listing["cases"][MICROBIAL]["engines"] == [PFLOTRAN]
+    assert listing["cases"][CALCITE_CO2]["engines"] == [CRUNCHFLOW]
 
 
 def test_stage_case_copies_input_and_databases(tmp_path):
