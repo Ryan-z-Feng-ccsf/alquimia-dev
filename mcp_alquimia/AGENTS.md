@@ -1,49 +1,10 @@
 # Alquimia MCP server: guide for agents
 
-Start here before working in `mcp_alquimia/`. This file says how to build, test and run, and
-where things are. [DESIGN.md](DESIGN.md) explains how the pieces fit and why;
-[CONVENTIONS.md](CONVENTIONS.md) has the naming, test and commit rules; [README.md](README.md)
-describes the tools for people running the server.
-
-**Engines:** the MCP server targets PFloTran and CrunchFlow. ONNX is ruled out of the MCP
-design; don't add ONNX cases, tools, docs or tests.
-
-**Keep DESIGN.md current:** update it in the same change whenever you alter a contract, a
-response rule or a decision it lists.
-
-**Check the Alquimia API before calling something an issue:** when a setting seems to have no
-effect or output seems missing, read `alquimia/alquimia_containers.h`, `alquimia_interface.h`
-and what each engine sets in `GetEngineFunctionality`. Classify it as declared by the API
-(documented in `docs/alquimia/engine_functionality.md`), an MCP design choice, or a real bug;
-only a real bug goes in `docs/alquimia/known_issues.md`.
-
-## Quick start
-
-Commands run from `mcp_alquimia/` unless noted. Alquimia with PFLOTRAN and CrunchFlow must
-already be installed in the repository's `build/install`.
-
-```bash
-uv sync --group test                                     # creates .venv
-.venv/bin/python build_tools/build_alquimia_engine_process.py
-.venv/bin/python tests/run_pytest_pipeline.py            # builds, then runs all tests
-uv run mcp-alquimia                                      # stdio server
-```
-
-## Build, test, run
-
-- **Engine process:** `build_tools/build_alquimia_engine_process.py` runs `mpicc` against
-  `build/install` (no CMake target) and writes `build/mcp_alquimia/bin/alquimia_engine_process`.
-- **Docs index:** `build_tools/build_manual_index.py` with the three `--source` arguments in
-  [docs/README.md](docs/README.md); it writes `build/mcp_alquimia/manual_index.sqlite`.
-- **Tests:** `.venv/bin/python tests/run_pytest_pipeline.py` builds first, then runs
-  everything; `--skip-build -- -m native` runs only the tests that need the real engines.
-  Reports go to `build/mcp_alquimia/test_reports/`.
-  - `tests/fake_engine_process.py` replaces the C process in `tests/mcp_alquimia/server/`.
-  - `tests/integration/` runs the real engines.
-- **Container:** `containers/Dockerfile`; the entrypoint's run root is `/.alquimia/runs`. See
-  [containers/README.md](containers/README.md).
-- **Generated artifacts:** executables, the docs index and test reports go under the
-  repository's `build/mcp_alquimia/`, never inside the `mcp_alquimia/` source package.
+Reference for working in `mcp_alquimia/`: where things are, known pitfalls and the MCP naming
+table. The rules (what you must do, and the build, test and run commands) are in
+`.claude/rules/mcp-*.md` and `.claude/rules/commits.md`. [DESIGN.md](DESIGN.md) explains how
+the pieces fit and why; [README.md](README.md) describes the tools for people running the
+server.
 
 ## Where to look
 
