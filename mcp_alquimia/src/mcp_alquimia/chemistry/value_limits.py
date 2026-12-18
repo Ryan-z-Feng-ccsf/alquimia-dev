@@ -180,6 +180,30 @@ RATE_LIMITS = Limits(
     "may need a much smaller dt.",
 )
 
+# Mineral volume fraction in m^3 mineral/m^3 bulk; allowed (0, 1], typical [0.001, 0.5].
+VOLUME_FRACTION_LIMITS = Limits(
+    minimum=0.0,
+    maximum=1.0,
+    exclusive_minimum=True,
+    typical_minimum=1e-3,
+    typical_maximum=0.5,
+    reason="a kinetic mineral needs a positive volume fraction no larger than the bulk "
+    "volume.",
+    caution="outside 0.001-0.5 the mineral either vanishes within a few steps or leaves "
+    "little pore space.",
+)
+
+# Bulk reactive surface area in m^2 mineral/m^3 bulk; allowed > 0, typical [1, 1e5].
+SURFACE_AREA_LIMITS = Limits(
+    minimum=0.0,
+    exclusive_minimum=True,
+    typical_minimum=1.0,
+    typical_maximum=1e5,
+    reason="a kinetic mineral reacts only through a positive surface area.",
+    caution="outside 1-1e5 m^2/m^3 the rate is far from that of natural sediments and "
+    "may need a different dt.",
+)
+
 # The H+ component's total may be negative: hydroxide counts as -1 H+.
 _SIGNED_TOTALS = {"H+"}
 
@@ -285,7 +309,7 @@ def check_solid_volume(mineral_volume: float, porosity: float) -> None:
 
 
 def describe_limits() -> dict[str, Any]:
-    """The limits get_chemistry reports, keyed by constraint type plus rates.
+    """The limits get_chemistry reports, keyed by constraint type plus mineral fields.
 
     Values outside min/max (or not above `above`) are rejected; values outside
     typical_min/typical_max run with a warning.
@@ -293,6 +317,8 @@ def describe_limits() -> dict[str, Any]:
     return {
         **{name: limits.describe() for name, limits in CONSTRAINT_LIMITS.items()},
         "rates": RATE_LIMITS.describe(),
+        "volume_fraction": VOLUME_FRACTION_LIMITS.describe(),
+        "surface_area": SURFACE_AREA_LIMITS.describe(),
         "notes": [
             "H+ with a total constraint may be negative (hydroxide counts as -1 H+).",
             f"pe is typical within [-pH, {PE_OXIDIZING_LIMIT} - pH].",

@@ -12,7 +12,7 @@ placeholder value, and compact values keyed by name.
 
 How paths are written:
 - Python modules (`server/`, `simulation/`, `response/`, `requests/`, `cases/`, `chemistry/`,
-  `utils/`) are under `src/mcp_alquimia/`.
+  `assembly/`, `utils/`) are under `src/mcp_alquimia/`.
 - `engine_process/`, `build_tools/`, `tests/`, `docs/` and `containers/` are under
   `mcp_alquimia/`.
 - `alquimia/` is the core library, and `build/` is at the repository root.
@@ -154,6 +154,59 @@ Built by `response/contract.py`:
 - **Units:** values are engine-independent (`utils/units.CHEMISTRY_UNITS`). CrunchFlow's mol/kg
   is converted with the water density.
 - **Limits** are in `chemistry/value_limits.py`. Outside the allowed range a value is rejected;
-  outside the typical range it is accepted with a warning. `get_chemistry` reports both ranges.
+  outside the typical range it is accepted with a warning. `get_chemistry` reports both ranges,
+  including `volume_fraction` and `surface_area`, which only assembly checks so far.
 - **The C side re-checks physical ranges in `SetupEngineProcessSession()`.** Keep it in sync
   with `SetupRequest`.
+
+## 5. Database-first assembly
+
+`assembly/` builds a PFLOTRAN chemical system from a full thermodynamic database instead of a
+hand-written `.in`. It runs **before Alquimia `Setup`**: operator splitting fixes species and
+reactions at `Setup`, so sessions, `react` and `close` do not change. Not yet exposed as a
+tool (plan: `database_first_assembly_plan.md`).
+
+Flow: `SystemRequest` → `build_spec()` → `SystemSpec` → `render_pflotran()` → `.in` text.
+
+- **Database** (`pflotran_db.py`): the default is the packaged `assembly/data/hanford.dat`
+  (PFLOTRAN database repository); any PFLOTRAN-format file is accepted by path. A dual-role
+  name (`Fe+++`, `HS-`, `O2(g)`, ...) keeps its primary record and its reaction. Surface
+  complexes are parsed but unused. The parser leaves out **starred entries** (`O2(aq)*`,
+  `Halite*`, ...), which are alternative data for a species that mostly also exists unstarred
+  and would count it twice, and **reactions without reactants** (`Rock(s)`), which every
+  closure would reach. They go to `Database.ignored` with a reason, which `build_spec` sends
+  back when one is requested. No kept reaction uses them, so no other species changes. No
+  subset is written: `DATABASE` names the full file by
+  absolute path and PFLOTRAN loads only the species the `.in` lists.
+- **Graph** (`graph.py`, plain dicts): a reaction fires only when **all** its reactants are
+  present (AND rule); plain reachability would pull in the whole database through `H+`, `H2O`
+  and `O2(g)`. Non-primary intermediates (`OH-`, `O2(g)`) fire like any node, so tracing back
+  to primaries is recursive. Lists keep database file order.
+- **What a request names:** primaries (each with a constraint `T`, `F`, `P`, `Z`, `M` or `G`),
+  minerals and gases, never elements. The database's own primaries are kept. Every aqueous
+  complex the closure reaches is included; minerals and gases are opt-in. Every mineral is
+  kinetic and needs a rate constant, volume fraction and surface area, with no defaults; a
+  rejection gives the range and the calcite-short value. Values use the MCP's standard units
+  (`utils/units.MINERAL_UNITS`) and are written with explicit units.
+- **Redox** is one switch, off by default. On, `O2(aq)` joins the basis and a dual-role
+  species the user did not list (e.g. `Fe+++` with only `Fe++`) is a secondary formed through
+  `O2(g)`. Off, nothing that traces back to `O2(aq)` forms and a dual-role species is present
+  only as a listed, independent primary.
+- **Intermediate gases are listed.** PFLOTRAN stops with "Species O2(g) listed in reaction for
+  ClO- not found among primary, secondary, or gas species" unless such a gas is listed, so
+  `SystemSpec.gases` adds every formed gas a listed reaction goes through.
+- **Temperature** follows PFLOTRAN's `DatabaseCheckLegitimateLogKs`: log K 500 means no data.
+  At 25 degC (isothermal, no `NONISOTHERMAL` card) a reaction needs log K at 25 degC; at any
+  other temperature it needs every point. A failing reaction is excluded and the closure
+  re-run, and `dropped` gives each removed species with its reason. The range is setup's
+  0–300 degC, with setup's warning above 100 degC.
+- **Validation** collects every error into one `ValueError`. Constraint values use
+  `CONSTRAINT_LIMITS`, rates `RATE_LIMITS`, the mineral fields `VOLUME_FRACTION_LIMITS` and
+  `SURFACE_AREA_LIMITS`, and the volume fractions `check_solid_volume` at setup's default
+  porosity.
+- **Output** has only the blocks Alquimia reads (`NONISOTHERMAL`, `CHEMISTRY`, one
+  `CONSTRAINT initial`) and keeps calcite-short's `LOG_FORMULATION` and
+  `ACTIVITY_COEFFICIENTS TIMESTEP`, so `chemistry.pflotran.read_pflotran` reads it back.
+  `tests/integration/test_assembly_native.py` checks it reproduces calcite-short's history.
+- **Engines:** PFLOTRAN only. The graph and spec do not depend on the engine; CrunchFlow needs
+  its own `datacom.dbs` parser and renderer later.

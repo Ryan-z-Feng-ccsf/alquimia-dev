@@ -17,6 +17,25 @@ ISOTHERMS = "isotherms"
 MICROBIAL = "microbial"
 SURFACE_COMPLEXATION_2 = "surface-complexation-2"
 
+# A database-first assembly request equivalent to calcite-short-pflotran.in
+CALCITE_SHORT_ASSEMBLY = {
+    "primaries": {
+        "HCO3-": {"type": "T", "value": 1e-5},
+        "Ca++": {"type": "T", "value": 1e-5},
+        "H+": {"type": "T", "value": -1e-5},
+    },
+    "minerals": {
+        "Calcite": {
+            "rate_constant": 1e-9,
+            "volume_fraction": 0.2,
+            "surface_area": 100.0
+        }
+    },
+}
+# Time stepping of calcite-short-pc-pflotran.cfg
+CALCITE_SHORT_DT = 5.0
+CALCITE_SHORT_STEPS = 50
+
 # ONNX models are not served by list_cases; this mirrors ex8-nn-batch1.cfg for tests.
 ONNX_EX8 = CaseSpec(
     "ex8-nn-batch1",

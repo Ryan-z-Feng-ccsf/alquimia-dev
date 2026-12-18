@@ -2,3 +2,6 @@
 __pycache__/
 *.pyc
 .pytest_cache/
+
+# Local PFLOTRAN and CrunchFlow database repositories (assembly ships its own hanford.dat)
+database/

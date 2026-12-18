@@ -113,6 +113,17 @@ def test_described_limits_are_compact_json():
     }
     assert limits["total"] == {"above": 0.0, "typical_max": 1.0}
     assert limits["rates"] == {"above": 0.0, "typical_max": 1e-3}
+    assert limits["volume_fraction"] == {
+        "above": 0.0,
+        "max": 1.0,
+        "typical_min": 1e-3,
+        "typical_max": 0.5,
+    }, "volume_fraction limits should be reported for assembled minerals"
+    assert limits["surface_area"] == {
+        "above": 0.0,
+        "typical_min": 1.0,
+        "typical_max": 1e5,
+    }, "surface_area limits should be reported for assembled minerals"
     assert any("H+" in note for note in limits["notes"])
 
 
