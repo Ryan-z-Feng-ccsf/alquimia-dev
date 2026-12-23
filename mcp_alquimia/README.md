@@ -8,6 +8,8 @@ A session runs one engine: `setup(case, engine)` takes an engine `list_cases` sh
 
 The `mcp-alquimia` command starts the MCP server. Use `list_cases`, optionally `get_chemistry(case, engine)`, then `setup(case, engine)` to obtain a session ID and the initial state, `react(session_id)`, which runs `max_steps` steps of `dt` seconds in one engine request (an optional `time_config` overrides both, starting from the defaults), and `close(session_id)`. The server closes remaining sessions on disconnect.
 
+For a chemical system no case covers, `search_database(primaries, kind)` lists the secondaries, minerals or gases that the primary species can form in the packaged PFLOTRAN database (`hanford.dat`), each with its reaction. `assemble(request)` then validates a system (primaries with constraints, kinetic minerals, gases, redox and temperature), writes its PFLOTRAN input under `build/mcp_alquimia/assembled/` and returns a `system_id`. `get_chemistry` and `setup` accept that id as `case`, on PFloTran only. The temperature belongs to `assemble`: `setup` runs the system at that temperature and rejects a `temperature` in its request. Ids last for the server process.
+
 For demos, `--transport http` serves the same tools over streamable HTTP at `http://HOST:PORT/mcp` (default `127.0.0.1:8000`, set with `--host` and `--port`). For example:
 
 ```bash

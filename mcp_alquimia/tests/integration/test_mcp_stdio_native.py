@@ -11,7 +11,14 @@ import pytest
 from mcp_alquimia.cases.registry import CRUNCHFLOW, PFLOTRAN
 
 from mcp_tool_result import payload
-from shared_test_data import CALCITE_CO2, CALCITE_SHORT, CALCITE_VF, GENERAL_REACTION, ION_EXCHANGE_VALOCCHI
+from shared_test_data import (
+    CALCITE_CO2,
+    CALCITE_SHORT,
+    CALCITE_SHORT_ASSEMBLY,
+    CALCITE_VF,
+    GENERAL_REACTION,
+    ION_EXCHANGE_VALOCCHI,
+)
 
 pytestmark = [pytest.mark.native, pytest.mark.anyio]
 
@@ -34,13 +41,41 @@ def server_parameters(repository_root, engine_process_executable, tmp_path):
     return parameters
 
 
+async def test_stdio_native_assembled_system_reacts_like_its_case(
+    repository_root, engine_process_executable, tmp_path
+):
+    """An assembled calcite-short reacts over stdio exactly like the hand-written case."""
+    parameters = server_parameters(repository_root, engine_process_executable, tmp_path)
+    time_config = {"dt": 5.0, "max_steps": 10}
+    async with Client(parameters, read_timeout_seconds=30) as client:
+        built = payload(await client.call_tool("assemble", {"request": CALCITE_SHORT_ASSEMBLY}))
+        states = {}
+        for case in (built["system_id"], CALCITE_SHORT):
+            setup = payload(await client.call_tool("setup", {"case": case, "engine": PFLOTRAN}))
+            reacted = payload(
+                await client.call_tool(
+                    "react", 
+                    {"session_id": setup["session_id"], "time_config": time_config}
+                )
+            )
+            states[case] = reacted["state"]
+            await client.call_tool("close", {"session_id": setup["session_id"]})
+
+    assembled, original = states[built["system_id"]], states[CALCITE_SHORT]
+    assert assembled["pH"] == original["pH"], "same pH after 50 s"
+    assert assembled["aqueous_total"] == original["aqueous_total"], "same totals"
+    assert assembled["mineral_volume_fraction"] == original["mineral_volume_fraction"], (
+        "same calcite volume fraction"
+    )
+
+
 @pytest.mark.parametrize("engine", [PFLOTRAN, CRUNCHFLOW])
 async def test_stdio_native_lifecycle(repository_root, engine_process_executable, tmp_path, engine):
     """Discover tools, react twice, and verify cleanup after the client disconnects."""
     parameters = server_parameters(repository_root, engine_process_executable, tmp_path)
     arguments = {"case": CALCITE_SHORT, "engine": engine}
     async with Client(parameters, read_timeout_seconds=30) as client:
-        assert len((await client.list_tools()).tools) == 8
+        assert len((await client.list_tools()).tools) == 10, "ten tools"
         setup = payload(await client.call_tool("setup", arguments))
         session_id = setup["session_id"]
         # setup applies the initial condition and returns its state

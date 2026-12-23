@@ -1,31 +1,22 @@
-"""Assembly and validation of chemical systems by assembly.spec."""
-
-import copy
+"""Assembly and validation of chemical systems by assembly.assemble_spec."""
 
 from pydantic import ValidationError
 import pytest
 
+from mcp_alquimia.assembly.assemble_spec import SystemRequest, build_spec
 from mcp_alquimia.assembly.pflotran_db import DEFAULT_DATABASE
-from mcp_alquimia.assembly.spec import SystemRequest, build_spec
 
-from shared_test_data import CALCITE_SHORT_ASSEMBLY
+from shared_test_data import CALCITE_SHORT_ASSEMBLY, calcite_short_request
 
 CALCITE = {"rate_constant": 1e-9, "volume_fraction": 0.2, "surface_area": 100.0}
 MISSING_FIELD_HINTS = {
-    "rate_constant": "Calcite: rate_constant missing. Allowed > 0 mol/m^2/s, typical <= "
+    "rate_constant": "minerals.Calcite.rate_constant: missing. Allowed > 0 mol/m^2/s, typical <= "
     "0.001; e.g. calcite-short uses 1e-9.",
-    "volume_fraction": "Calcite: volume_fraction missing. Allowed (0, 1] m^3 mineral/m^3 "
+    "volume_fraction": "minerals.Calcite.volume_fraction: missing. Allowed (0, 1] m^3 mineral/m^3 "
     "bulk, typical [0.001, 0.5]; e.g. calcite-short uses 0.2.",
-    "surface_area": "Calcite: surface_area missing. Allowed > 0 m^2/m^3, typical "
+    "surface_area": "minerals.Calcite.surface_area: missing. Allowed > 0 m^2/m^3, typical "
     "[1, 100000]; e.g. calcite-short uses 100.",
 }
-
-
-def calcite_request(**changes):
-    """The calcite-short assembly request with top-level fields replaced."""
-    request = copy.deepcopy(CALCITE_SHORT_ASSEMBLY)
-    request.update(changes)
-    return SystemRequest.model_validate(request)
 
 
 def rejection(request: SystemRequest) -> str:
@@ -37,7 +28,7 @@ def rejection(request: SystemRequest) -> str:
 
 def test_calcite_request_builds_calcite_short_system():
     """The calcite-short request gives its primaries, complexes and mineral."""
-    spec = build_spec(calcite_request())
+    spec = build_spec(calcite_short_request())
 
     assert spec.primaries == ["Ca++", "H+", "HCO3-"], (
         "basis without H2O, database order"
@@ -62,7 +53,7 @@ def test_calcite_request_builds_calcite_short_system():
 def test_unknown_names_are_rejected():
     """Rule 1: primaries, minerals and gases must exist with that role."""
     message = rejection(
-        calcite_request(
+        calcite_short_request(
             primaries={
                 **CALCITE_SHORT_ASSEMBLY["primaries"],
                 "Xx+": {"type": "T", "value": 1e-5},
@@ -74,32 +65,37 @@ def test_unknown_names_are_rejected():
         )
     )
 
-    assert "Xx+ is not a primary species of hanford.dat." in message, "unknown primary"
+    assert "primaries.Xx+: not a primary species of hanford.dat." in message, (
+        "unknown primary"
+    )
     assert (
-        "OH- is not a primary species of hanford.dat; it is a secondary" in message
+        "primaries.OH-: not a primary species of hanford.dat; it is a secondary"
+        in message
     ), "complexes are formed automatically"
-    assert "H2O is always present" in message, "water is implicit"
-    assert "Unobtainium is not a mineral of hanford.dat." in message, "unknown mineral"
-    assert "Calcite is not a gas of hanford.dat." in message, "wrong role"
+    assert "primaries.H2O: H2O is always present" in message, "water is implicit"
+    assert "minerals.Unobtainium: not a mineral of hanford.dat." in message, (
+        "unknown mineral"
+    )
+    assert "gases.Calcite: not a gas of hanford.dat." in message, "wrong role"
 
 
 def test_ignored_database_entry_is_rejected_with_its_alternative():
     """Rule 1: a starred entry is named with the unstarred one to use."""
     message = rejection(
-        calcite_request(minerals={"Calcite": CALCITE, "Halite*": CALCITE})
+        calcite_short_request(minerals={"Calcite": CALCITE, "Halite*": CALCITE})
     )
 
     assert (
-        "Halite* is not used by assembly: alternative database entry; use Halite."
+        "minerals.Halite*: not used by assembly: alternative database entry; use Halite."
         in (message)
     ), "the parser's reason"
-    assert "Halite* is not a mineral" not in message, "one message per name"
+    assert "Halite*: not a mineral" not in message, "one message per name"
 
 
 def test_redox_primary_requires_redox():
     """Rule 1: O2(aq) is only a primary with redox on."""
     message = rejection(
-        calcite_request(
+        calcite_short_request(
             primaries={
                 **CALCITE_SHORT_ASSEMBLY["primaries"],
                 "O2(aq)": {"type": "T", "value": 1e-4},
@@ -107,14 +103,16 @@ def test_redox_primary_requires_redox():
         )
     )
 
-    assert "O2(aq) is the redox primary; set redox=true." in message, "redox switch"
+    assert (
+        "primaries.O2(aq): O2(aq) is the redox primary; set redox=true." in message
+    ), "redox switch"
 
 
 def test_gas_that_needs_redox_is_rejected_with_the_switch():
     """Rule 2: O2(g) cannot form without O2(aq)."""
-    message = rejection(calcite_request(gases=["O2(g)"]))
+    message = rejection(calcite_short_request(gases=["O2(g)"]))
 
-    assert "O2(g) is not available: needs O2(aq); set redox=true." in message, (
+    assert "gases.O2(g): not available: needs O2(aq); set redox=true." in message, (
         "redox hint"
     )
 
@@ -122,24 +120,28 @@ def test_gas_that_needs_redox_is_rejected_with_the_switch():
 def test_mineral_without_data_at_temperature_is_rejected_with_reason():
     """Rule 2: a mineral lacking log K at a database point is unavailable off 25 degC."""
     message = rejection(
-        calcite_request(
+        calcite_short_request(
             minerals={"Calcite": CALCITE, "Monohydrocalcite": CALCITE}, temperature=60.0
         )
     )
 
-    assert "Monohydrocalcite is not available: no log K at 250, 300 degC." in message, (
-        "the temperature reason"
-    )
+    assert (
+        "minerals.Monohydrocalcite: not available: no log K at 250, 300 degC."
+        in message
+    ), "the temperature reason"
 
 
 def test_back_traced_primary_without_constraint_is_named():
     """Rule 2: Pyrite cannot form until its traced primaries HS- and SO4-- are listed."""
-    message = rejection(calcite_request(minerals={"Pyrite": CALCITE}))
+    message = rejection(calcite_short_request(minerals={"Pyrite": CALCITE}))
 
-    assert "Pyrite needs HS-; add it to primaries with a constraint." in message, "HS-"
-    assert "Pyrite needs SO4--; add it to primaries with a constraint." in message, (
-        "SO4--"
-    )
+    assert (
+        "minerals.Pyrite: needs HS-; add primaries.HS- with a constraint." in message
+    ), "HS-"
+    assert (
+        "minerals.Pyrite: needs SO4--; add primaries.SO4-- with a constraint."
+        in message
+    ), "SO4--"
 
 
 def test_proton_and_redox_primary_need_constraints():
@@ -150,14 +152,20 @@ def test_proton_and_redox_primary_need_constraints():
         )
     )
 
-    assert "H+ needs a constraint, e.g. P (pH) or T (total)" in message, "H+"
-    assert "O2(aq) needs a constraint, e.g. T or G O2(g), because redox is on" in message, "O2(aq)"
+    assert (
+        "primaries.H+: missing; it needs a constraint, e.g. P (pH) or T (total)"
+        in message
+    ), "H+"
+    assert (
+        "primaries.O2(aq): missing; it needs a constraint, e.g. T or G O2(g), because redox is on"
+        in message
+    ), "O2(aq)"
 
 
 def test_more_than_one_charge_balance_is_rejected():
     """Rule 4: at most one Z constraint."""
     message = rejection(
-        calcite_request(
+        calcite_short_request(
             primaries={
                 "HCO3-": {"type": "Z", "value": 1e-5},
                 "Ca++": {"type": "Z", "value": 1e-5},
@@ -166,15 +174,16 @@ def test_more_than_one_charge_balance_is_rejected():
         )
     )
 
-    assert "At most one Z (charge balance) constraint; got HCO3-, Ca++." in message, (
-        "two Z"
-    )
+    assert (
+        "primaries: at most one Z (charge balance) constraint; got HCO3-, Ca++."
+        in message
+    ), "two Z"
 
 
 def test_constraint_partners_must_be_requested():
     """Rule 5: M and G name a requested mineral or gas; other types take none."""
     message = rejection(
-        calcite_request(
+        calcite_short_request(
             primaries={
                 "HCO3-": {"type": "G", "value": 1e-3, "partner": "CO2(g)"},
                 "Ca++": {"type": "M", "value": 1e-5},
@@ -183,11 +192,16 @@ def test_constraint_partners_must_be_requested():
         )
     )
 
-    assert "HCO3-: partner CO2(g) must be in gases." in message, "unrequested gas"
-    assert "Ca++: a M constraint needs a partner from minerals." in message, (
-        "missing partner"
+    assert "primaries.HCO3-.partner: CO2(g) must also be in gases." in message, (
+        "unrequested gas"
     )
-    assert "H+: a P constraint takes no partner." in message, "partner on P"
+    assert (
+        "primaries.Ca++.partner: missing; a M constraint needs a partner from minerals."
+        in message
+    ), "missing partner"
+    assert "primaries.H+.partner: a P constraint takes no partner." in message, (
+        "partner on P"
+    )
 
 
 @pytest.mark.parametrize("field", list(MISSING_FIELD_HINTS))
@@ -195,7 +209,7 @@ def test_missing_mineral_field_is_rejected_with_range_hint(field):
     """Rule 6: each missing kinetic input names its range and the calcite-short value."""
     mineral = {key: value for key, value in CALCITE.items() if key != field}
 
-    message = rejection(calcite_request(minerals={"Calcite": mineral}))
+    message = rejection(calcite_short_request(minerals={"Calcite": mineral}))
 
     assert MISSING_FIELD_HINTS[field] in message, f"hint for {field}"
 
@@ -203,7 +217,7 @@ def test_missing_mineral_field_is_rejected_with_range_hint(field):
 def test_invalid_mineral_values_are_rejected_and_atypical_ones_warned():
     """Rule 6: values outside the allowed range fail; outside the typical range warn."""
     message = rejection(
-        calcite_request(
+        calcite_short_request(
             minerals={
                 "Calcite": {
                     "rate_constant": -1.0,
@@ -214,7 +228,7 @@ def test_invalid_mineral_values_are_rejected_and_atypical_ones_warned():
         )
     )
     spec = build_spec(
-        calcite_request(
+        calcite_short_request(
             minerals={
                 "Calcite": {
                     "rate_constant": 1e-2,
@@ -225,15 +239,15 @@ def test_invalid_mineral_values_are_rejected_and_atypical_ones_warned():
         )
     )
 
-    for field in ("rate_constant -1", "volume_fraction 1.5", "surface_area 0"):
-        assert f"Calcite: {field} is invalid." in message, field
+    for field in ("rate_constant: -1", "volume_fraction: 1.5", "surface_area: 0"):
+        assert f"minerals.Calcite.{field} is invalid." in message, field
     assert len(spec.warnings) == 3, "one warning per atypical field"
 
 
-def test_mineral_volume_beyond_pore_space_is_rejected():
-    """Rule 6: volume fractions plus the default porosity 0.5 must fit the bulk."""
-    message = rejection(
-        calcite_request(
+def test_mineral_volume_is_left_to_setup_which_owns_porosity():
+    """Volume fractions are not checked against a porosity here; setup checks them."""
+    spec = build_spec(
+        calcite_short_request(
             minerals={
                 "Calcite": {**CALCITE, "volume_fraction": 0.3},
                 "Aragonite": {**CALCITE, "volume_fraction": 0.3},
@@ -241,13 +255,21 @@ def test_mineral_volume_beyond_pore_space_is_rejected():
         )
     )
 
-    assert "exceed the bulk volume" in message, "solid volume check"
+    assert set(spec.minerals) == {"Calcite", "Aragonite"}, "0.6 of solids is assembled"
+
+
+def test_database_is_a_packaged_name_never_a_path():
+    """A client can name only a packaged database, so it cannot point at another file."""
+    with pytest.raises(ValidationError):
+        calcite_short_request(database="/etc/passwd")
+
+    assert calcite_short_request().database == "hanford", "hanford.dat is the default"
 
 
 def test_constraint_values_use_setup_limits():
     """Rule 7: pH and concentrations go through CONSTRAINT_LIMITS."""
     message = rejection(
-        calcite_request(
+        calcite_short_request(
             primaries={
                 "HCO3-": {"type": "T", "value": 1e-5},
                 "Ca++": {"type": "T", "value": -1.0},
@@ -256,7 +278,7 @@ def test_constraint_values_use_setup_limits():
         )
     )
     spec = build_spec(
-        calcite_request(
+        calcite_short_request(
             primaries={
                 "HCO3-": {"type": "T", "value": 2.0},
                 "Ca++": {"type": "T", "value": 1e-5},
@@ -265,8 +287,13 @@ def test_constraint_values_use_setup_limits():
         )
     )
 
-    assert "H+ (pH constraint) 19 is outside the allowed range [0, 14]" in message, "pH"
-    assert "Ca++ (total constraint) -1 is outside" in message, "negative total"
+    assert (
+        "primaries.H+.value: H+ (pH constraint) 19 is outside the allowed range [0, 14]"
+        in message
+    ), "pH"
+    assert "primaries.Ca++.value: Ca++ (total constraint) -1 is outside" in message, (
+        "negative total"
+    )
     assert "HCO3-" not in message, "HCO3- not in error"
     assert any("HCO3- (total constraint) 2" in warning for warning in spec.warnings), (
         "a concentration above 1 mol/L warns"
@@ -289,7 +316,7 @@ def test_all_errors_are_reported_together():
 
 def test_temperature_above_boiling_warns_and_runs_nonisothermal():
     """Above 100 degC the spec warns like setup; any temperature but 25 is nonisothermal."""
-    spec = build_spec(calcite_request(temperature=150.0))
+    spec = build_spec(calcite_short_request(temperature=150.0))
 
     assert not spec.isothermal, "150 degC is nonisothermal"
     assert any("above 100 degC" in warning for warning in spec.warnings), (
@@ -304,7 +331,7 @@ def test_temperature_above_boiling_warns_and_runs_nonisothermal():
 def test_temperature_above_database_range_is_rejected():
     """The request reuses setup's 0-300 degC temperature range."""
     with pytest.raises(ValidationError):
-        calcite_request(temperature=350.0)
+        calcite_short_request(temperature=350.0)
 
 
 def test_redox_system_lists_intermediate_gas():

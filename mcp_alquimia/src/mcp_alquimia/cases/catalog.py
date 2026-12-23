@@ -20,8 +20,11 @@ from .registry import CASES, CaseSpec, EngineInput
 
 
 def absolute_input_path(repository: str | Path, engine_input: EngineInput) -> Path:
-    """Absolute path of an engine input in the repository's benchmarks."""
-    return (Path(repository) / BATCH_CHEM_DIR / engine_input.input_file).resolve()
+    """Absolute path of an engine input; an assembled system's is already absolute."""
+    path = Path(engine_input.input_file)
+    if not path.is_absolute():
+        path = Path(repository) / BATCH_CHEM_DIR / path
+    return path.resolve()
 
 
 def list_cases(cases: Mapping[str, CaseSpec] = CASES) -> dict[str, Any]:

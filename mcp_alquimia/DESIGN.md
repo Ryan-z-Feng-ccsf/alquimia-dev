@@ -163,13 +163,35 @@ Built by `response/contract.py`:
 
 `assembly/` builds a PFLOTRAN chemical system from a full thermodynamic database instead of a
 hand-written `.in`. It runs **before Alquimia `Setup`**: operator splitting fixes species and
-reactions at `Setup`, so sessions, `react` and `close` do not change. Not yet exposed as a
-tool (plan: `database_first_assembly_plan.md`).
+reactions at `Setup`, so sessions, `react` and `close` do not change.
 
 Flow: `SystemRequest` → `build_spec()` → `SystemSpec` → `render_pflotran()` → `.in` text.
 
-- **Database** (`pflotran_db.py`): the default is the packaged `assembly/data/hanford.dat`
-  (PFLOTRAN database repository); any PFLOTRAN-format file is accepted by path. A dual-role
+Tools: `search_database` → `assemble` → `get_chemistry`/`setup` with the returned `system_id`
+as `case`, the same flow as a benchmark case.
+
+- **One owner per variable.** `assemble` owns what exists: species, minerals, gases, redox and
+  temperature. `setup` owns run-time state: porosity, saturation, density, pressure and
+  volume. `setup.chemistry` may still override starting values (constraints, rates, volume
+  fractions, surface areas). A check that needs both runs in `setup`, the first point where
+  both are known: mineral volume against porosity is `setup`'s check, not `build_spec`'s.
+- **Temperature belongs to `assemble`**, because it decides which species exist and whether
+  `NONISOTHERMAL` is written. `setup` on a `system_id` runs at that temperature and rejects any
+  `temperature` in its request, even an equal one, naming `assemble` as the fix
+  (`SystemStore.fit_request`).
+- **System ids** (`system_registry.py`): `sys-` plus a hash of the normalized request and the database
+  path, so the same request gives the same id. The `.in` and `system_request.json` go to
+  `build/mcp_alquimia/assembled/<id>/`; staging copies that directory like a benchmark's. Ids
+  last for the server process; `list_cases` does not list them. A `system_id` runs on PFloTran
+  only, and CrunchFlow is rejected with that reason.
+- **`search_database`** (`db_search.py`) uses the same basis, redox and temperature rules and the
+  same primary-name checks as `assemble`, so anything it lists can be assembled. It returns
+  `total` and up to `limit` names, each with a one-line reaction.
+
+- **Database** (`pflotran_db.py`): a request names a packaged database (`DATABASES`, only
+  `hanford`: `assembly/data/hanford.dat` from the PFLOTRAN database repository), never a path,
+  so a client cannot make the server read another file. Python callers may pass any
+  PFLOTRAN-format file to `build_spec(request, database_path)`. A dual-role
   name (`Fe+++`, `HS-`, `O2(g)`, ...) keeps its primary record and its reaction. Surface
   complexes are parsed but unused. The parser leaves out **starred entries** (`O2(aq)*`,
   `Halite*`, ...), which are alternative data for a species that mostly also exists unstarred
@@ -178,16 +200,17 @@ Flow: `SystemRequest` → `build_spec()` → `SystemSpec` → `render_pflotran()
   back when one is requested. No kept reaction uses them, so no other species changes. No
   subset is written: `DATABASE` names the full file by
   absolute path and PFLOTRAN loads only the species the `.in` lists.
-- **Graph** (`graph.py`, plain dicts): a reaction fires only when **all** its reactants are
+- **Graph** (`reaction_graph.py`, plain dicts): a reaction fires only when **all** its reactants are
   present (AND rule); plain reachability would pull in the whole database through `H+`, `H2O`
   and `O2(g)`. Non-primary intermediates (`OH-`, `O2(g)`) fire like any node, so tracing back
   to primaries is recursive. Lists keep database file order.
 - **What a request names:** primaries (each with a constraint `T`, `F`, `P`, `Z`, `M` or `G`),
-  minerals and gases, never elements. The database's own primaries are kept. Every aqueous
-  complex the closure reaches is included; minerals and gases are opt-in. Every mineral is
-  kinetic and needs a rate constant, volume fraction and surface area, with no defaults; a
-  rejection gives the range and the calcite-short value. Values use the MCP's standard units
-  (`utils/units.MINERAL_UNITS`) and are written with explicit units.
+  minerals and gases, never elements. The database's own primaries are kept. Every secondary
+  species (aqueous complex) the closure reaches is included; minerals and gases are opt-in.
+  Every mineral is kinetic and needs a rate constant, volume fraction and surface area,
+  with no defaults; a rejection gives the range and the calcite-short value. Values use
+  the MCP's standard units (`utils/units.MINERAL_UNITS`) and are written
+  with explicit units.
 - **Redox** is one switch, off by default. On, `O2(aq)` joins the basis and a dual-role
   species the user did not list (e.g. `Fe+++` with only `Fe++`) is a secondary formed through
   `O2(g)`. Off, nothing that traces back to `O2(aq)` forms and a dual-role species is present
@@ -200,10 +223,10 @@ Flow: `SystemRequest` → `build_spec()` → `SystemSpec` → `render_pflotran()
   other temperature it needs every point. A failing reaction is excluded and the closure
   re-run, and `dropped` gives each removed species with its reason. The range is setup's
   0–300 degC, with setup's warning above 100 degC.
-- **Validation** collects every error into one `ValueError`. Constraint values use
-  `CONSTRAINT_LIMITS`, rates `RATE_LIMITS`, the mineral fields `VOLUME_FRACTION_LIMITS` and
-  `SURFACE_AREA_LIMITS`, and the volume fractions `check_solid_volume` at setup's default
-  porosity.
+- **Validation** collects every error into one `ValueError`, and nothing is written. Each
+  error starts with its field path (`minerals.Calcite.rate_constant: missing. Allowed …`).
+  Constraint values use `CONSTRAINT_LIMITS`, rates `RATE_LIMITS`, and the mineral fields
+  `VOLUME_FRACTION_LIMITS` and `SURFACE_AREA_LIMITS`.
 - **Output** has only the blocks Alquimia reads (`NONISOTHERMAL`, `CHEMISTRY`, one
   `CONSTRAINT initial`) and keeps calcite-short's `LOG_FORMULATION` and
   `ACTIVITY_COEFFICIENTS TIMESTEP`, so `chemistry.pflotran.read_pflotran` reads it back.

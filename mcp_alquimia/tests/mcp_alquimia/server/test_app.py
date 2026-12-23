@@ -16,7 +16,14 @@ from mcp_alquimia.simulation.engine_client import EngineProcessError
 from mcp_alquimia.simulation.sessions import SessionManager
 
 from fake_engine_process import FakeEngineProcess
-from shared_test_data import CALCITE_CO2, CALCITE_SHORT, ISOTHERMS, MICROBIAL, SURFACE_COMPLEXATION_2
+from shared_test_data import (
+    CALCITE_CO2,
+    CALCITE_SHORT,
+    CALCITE_SHORT_ASSEMBLY,
+    ISOTHERMS,
+    MICROBIAL,
+    SURFACE_COMPLEXATION_2,
+)
 
 pytestmark = pytest.mark.anyio
 
@@ -29,6 +36,8 @@ async def test_discovery_and_missing_runtime(call, repository_root, tmp_path):
         tools = {tool.name: tool for tool in listing.tools}
         assert set(tools) == {
             "list_cases",
+            "search_database",
+            "assemble",
             "get_chemistry",
             "setup",
             "react",
@@ -508,3 +517,92 @@ async def test_engine_is_required_and_spelled_exactly(manager, engine):
             assert result.is_error and "engine" in result.content[0].text, tool
         assert FakeEngineProcess.instances == []
         assert not manager.run_root.exists()
+
+
+async def test_assembled_system_runs_through_get_chemistry_and_setup(call, manager):
+    """search_database, assemble, then the system id works as a case on PFloTran."""
+    async with Client(create_server(manager)) as client:
+        found = await call(
+            client,
+            "search_database",
+            primaries=["Ca++", "HCO3-"],
+            kind="minerals",
+            name_contains="calcite"
+        )
+        built = await call(client, "assemble", request=CALCITE_SHORT_ASSEMBLY)
+        system_id = built["system_id"]
+        chemistry = await call(client, "get_chemistry", case=system_id, engine=PFLOTRAN)
+        session = await call(client, "setup", case=system_id, engine=PFLOTRAN)
+        refused = await client.call_tool("setup", {"case": system_id, "engine": CRUNCHFLOW})
+        cases = await call(client, "list_cases")
+
+    run_dir = manager.run_root / session["session_id"]
+    assert "Calcite" in found["minerals"], "search lists what assemble accepts"
+    assert chemistry["rates"] == {"Calcite": 1e-9}, "assembled rate read back"
+    assert (run_dir / f"{system_id}.in").is_file(), "the assembled input is staged"
+    assert FakeEngineProcess.instances[0].setup_arguments["input_file"] == f"{system_id}.in", (
+        "the engine reads the assembled input"
+    )
+    assert refused.is_error and "PFloTran only" in refused.content[0].text, "engine refused"
+    assert system_id not in cases["cases"], "list_cases does not list systems"
+
+
+async def test_assembled_temperature_is_owned_by_assemble(call, manager):
+    """Setup runs at the assembled temperature and refuses to set one itself."""
+    warm = {**CALCITE_SHORT_ASSEMBLY, "temperature": 60.0}
+    async with Client(create_server(manager)) as client:
+        system_id = (await call(client, "assemble", request=warm))["system_id"]
+        session = await call(client, "setup", case=system_id, engine=PFLOTRAN)
+        refused = await client.call_tool(
+            "setup",
+            {"case": system_id, "engine": PFLOTRAN, "request": {"temperature": 60.0}},
+        )
+
+    assert session["settings"]["temperature"] == 60.0, "setup runs at 60 degC"
+    assert refused.is_error, "temperature in setup is refused"
+    assert "temperature is set by assemble" in refused.content[0].text, "names the owner"
+
+
+async def test_assembled_mineral_volume_is_checked_against_setup_porosity(call, manager):
+    """Assemble accepts 0.6 of solids; setup, which owns porosity, rejects it at 0.5."""
+    mineral = CALCITE_SHORT_ASSEMBLY["minerals"]["Calcite"]
+    request = {**CALCITE_SHORT_ASSEMBLY, "minerals": {
+        "Calcite": {**mineral, "volume_fraction": 0.3},
+        "Aragonite": {**mineral, "volume_fraction": 0.3},
+    }}
+    async with Client(create_server(manager)) as client:
+        system_id = (await call(client, "assemble", request=request))["system_id"]
+        refused = await client.call_tool("setup", {"case": system_id, "engine": PFLOTRAN})
+        accepted = await call(
+            client,
+            "setup",
+            case=system_id,
+            engine=PFLOTRAN,
+            request={"porosity": 0.3}
+        )
+
+    assert refused.is_error, "0.6 + 0.5 exceeds the bulk"
+    assert "exceed the bulk volume" in refused.content[0].text, "solid volume check"
+    assert accepted["settings"]["porosity"] == 0.3, "a lower porosity fits"
+
+
+async def test_bad_assemble_request_lists_every_field_error(manager):
+    """A rejected request names each field path and writes nothing."""
+    request = {
+        "primaries": {"Ca++": {"type": "T", "value": 1e-5}},
+        "minerals": {"Calcite": {}}
+    }
+    async with Client(create_server(manager)) as client:
+        refused = await client.call_tool("assemble", {"request": request})
+
+    message = refused.content[0].text
+    assert refused.is_error, "rejected"
+    for path in (
+        "primaries.H+",
+        "primaries.HCO3-",
+        "minerals.Calcite.rate_constant",
+        "minerals.Calcite.volume_fraction",
+        "minerals.Calcite.surface_area"
+    ):
+        assert path in message, path
+    assert not manager.systems.root.exists(), "nothing written"

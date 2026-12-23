@@ -3,10 +3,10 @@
 from dataclasses import dataclass
 import functools
 
+from mcp_alquimia.assembly.assemble_spec import SystemRequest
 from mcp_alquimia.cases.registry import CRUNCHFLOW, ONNX, PFLOTRAN, CaseSpec, EngineInput, get_case
 from mcp_alquimia.requests.setup import SetupRequest
 
-from run_batch_chem_case import prepare_case, run_batch_chem_case
 
 CALCITE_SHORT = "calcite-short"
 CALCITE_CO2 = "calcite-co2"
@@ -32,6 +32,13 @@ CALCITE_SHORT_ASSEMBLY = {
         }
     },
 }
+
+
+def calcite_short_request(**changes) -> SystemRequest:
+    """The calcite-short assembly request, with top-level fields replaced."""
+    return SystemRequest.model_validate({**CALCITE_SHORT_ASSEMBLY, **changes})
+
+
 # Time stepping of calcite-short-pc-pflotran.cfg
 CALCITE_SHORT_DT = 5.0
 CALCITE_SHORT_STEPS = 50
@@ -72,12 +79,18 @@ class EngineCase:
     @property
     def prepare(self):
         """Stage inputs and return native setup arguments: (repository, run_dir)."""
+        # Imported here: scripts/ is on the path only under pytest, and scripts that
+        # import this module, such as smoke_container.py, run without it
+        from run_batch_chem_case import prepare_case
+
         return functools.partial(
             prepare_case, case=self.case, engine=self.engine, request=self.request)
 
     @property
     def run(self):
         """Execute the benchmark: (repository, executable, run_dir, **options)."""
+        from run_batch_chem_case import run_batch_chem_case
+
         return functools.partial(
             run_batch_chem_case, case=self.case, engine=self.engine, request=self.request)
 

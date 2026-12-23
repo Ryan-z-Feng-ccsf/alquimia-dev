@@ -107,6 +107,9 @@ COPY --from=server-build /opt/alquimia/benchmarks/batch_chem/pflotran/ benchmark
 COPY --from=server-build /opt/alquimia/benchmarks/batch_chem/crunchflow/ benchmarks/batch_chem/crunchflow/
 COPY --from=server-build /opt/alquimia/benchmarks/batch_chem/onnx/ benchmarks/batch_chem/onnx/
 COPY LICENSE.txt ./
+# The assemble tool writes its inputs here (assembly/system_registry.py)
+RUN mkdir -p build/mcp_alquimia/assembled \
+    && chown alquimia:alquimia build/mcp_alquimia/assembled
 
 # Update the PATH for Python executable
 # Update LD_LIBRARY_PATH so the executables can find the shared libraries

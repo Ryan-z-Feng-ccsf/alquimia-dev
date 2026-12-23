@@ -1,9 +1,9 @@
-"""AND-closure, back-tracing and availability rules of assembly.graph."""
+"""AND-closure, back-tracing and availability rules of assembly.reaction_graph."""
 
 import pytest
 
-from mcp_alquimia.assembly.graph import ReactionGraph
-from mcp_alquimia.assembly.pflotran_db import default_database, parse_pflotran_database
+from mcp_alquimia.assembly.reaction_graph import ReactionGraph
+from mcp_alquimia.assembly.pflotran_db import load_database, parse_pflotran_database
 
 CALCITE_BASIS = {"H2O", "H+", "HCO3-", "Ca++"}
 # Secondary species of calcite-short-pflotran.in
@@ -71,7 +71,7 @@ CA_FE_SULFATE_MINERALS = [
 @pytest.fixture(scope="module")
 def graph():
     """Graph of the packaged hanford.dat."""
-    return ReactionGraph(default_database())
+    return ReactionGraph(load_database())
 
 
 def test_primaries_for_traces_minerals_to_database_primaries(graph):
@@ -129,7 +129,7 @@ def test_closure_of_hubs_alone_stays_small(graph):
 
 def test_closure_lists_species_in_database_order(graph):
     """Each closure list follows the file order of the database."""
-    order = list(default_database().reactions)
+    order = list(load_database().reactions)
 
     closure = graph.closure(CA_FE_SULFATE_BASIS)
 

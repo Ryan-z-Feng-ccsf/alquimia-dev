@@ -15,6 +15,8 @@ from ..utils.numerics import parse_number
 
 # Packaged copy of the PFLOTRAN database repository's hanford.dat (DESIGN.md §5).
 DEFAULT_DATABASE = Path(__file__).resolve().parent / "data" / "hanford.dat"
+# Packaged databases a client may name; clients never pass a path.
+DATABASES = {"hanford": DEFAULT_DATABASE}
 
 # log K value PFLOTRAN reads as "no data" (DatabaseCheckLegitimateLogKs).
 MISSING_LOG_K = 500.0
@@ -254,6 +256,14 @@ def parse_pflotran_database(path: str | Path) -> Database:
 
 
 @functools.cache
-def default_database() -> Database:
-    """The packaged hanford.dat, parsed once per process."""
-    return parse_pflotran_database(DEFAULT_DATABASE)
+def _packaged_database(path: Path) -> Database:
+    """A packaged database, parsed once per process."""
+    return parse_pflotran_database(path)
+
+
+def load_database(path: str | Path = DEFAULT_DATABASE) -> Database:
+    """Parse a database (default hanford.dat); packaged ones are parsed once per process."""
+    path = Path(path).resolve()
+    if path in DATABASES.values():
+        return _packaged_database(path)
+    return parse_pflotran_database(path)

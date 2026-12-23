@@ -8,6 +8,7 @@ SystemSpec that render_pflotran writes as a PFLOTRAN input.
 
 from enum import Enum
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -17,11 +18,11 @@ from ..chemistry.value_limits import (
     VOLUME_FRACTION_LIMITS,
     Limits,
     check_aqueous,
-    check_solid_volume,
 )
-from ..requests.setup import BOILING_POINT, Finite, Name, SetupRequest, Temperature
+from ..requests.setup import BOILING_POINT, Finite, Name, Temperature
 from ..utils.units import MINERAL_UNITS
-from .graph import (
+from .pflotran_db import DATABASES, Database, load_database
+from .reaction_graph import (
     ISOTHERMAL_TEMPERATURE,
     PROTON,
     REDOX_PRIMARY,
@@ -29,11 +30,10 @@ from .graph import (
     Closure,
     ReactionGraph,
 )
-from .pflotran_db import Database, default_database, parse_pflotran_database
 
 
 class ConstraintType(str, Enum):
-    """PFLOTRAN constraint letters for a primary species."""
+    """Constraint type: T total, F free, P pH, Z charge balance, M mineral, G gas."""
 
     T = "T"  # total concentration, mol/L water
     F = "F"  # free ion concentration, mol/L water
@@ -78,8 +78,14 @@ class PrimaryConstraint(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     type: ConstraintType = Field(strict=False)
-    value: Finite
-    partner: Name | None = None
+    value: Finite = Field(
+        description="mol/L water for T and F, pH for P, bar for G; a starting "
+        "concentration guess for M and Z."
+    )
+    partner: Name | None = Field(
+        default=None,
+        description="Mineral (M) or gas (G), also listed in minerals or gases.",
+    )
 
 
 class MineralInput(BaseModel):
@@ -93,16 +99,23 @@ class MineralInput(BaseModel):
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    rate_constant: Finite | None = None
-    volume_fraction: Finite | None = None
-    surface_area: Finite | None = None
+    rate_constant: Finite | None = Field(
+        default=None, description="mol/m^2/s, not log10."
+    )
+    volume_fraction: Finite | None = Field(
+        default=None, description="m^3 mineral/m^3 bulk."
+    )
+    surface_area: Finite | None = Field(
+        default=None, description="m^2 mineral/m^3 bulk."
+    )
 
 
 class SystemRequest(BaseModel):
     """A chemical system to assemble from a PFLOTRAN database.
 
     Attributes:
-        database: PFLOTRAN-format database; None uses the packaged hanford.dat.
+        database: Name of a packaged database (DATABASES); never a path, so a
+            client cannot make the server read another file.
         primaries: Primary species to their constraints, H+ included.
         minerals: Kinetic minerals to their inputs.
         gases: Gases to include as passive gas species.
@@ -112,12 +125,24 @@ class SystemRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    database: Path | None = Field(default=None, strict=False)
-    primaries: dict[Name, PrimaryConstraint]
-    minerals: dict[Name, MineralInput] = Field(default_factory=dict)
-    gases: list[Name] = Field(default_factory=list)
-    redox: bool = False
-    temperature: Temperature = 25.0
+    database: Literal[tuple(DATABASES)] = "hanford"
+    primaries: dict[Name, PrimaryConstraint] = Field(
+        description="Primary species to its constraint; H+ is required, H2O is implicit."
+    )
+    minerals: dict[Name, MineralInput] = Field(
+        default_factory=dict,
+        description="Kinetic mineral to its three required inputs.",
+    )
+    gases: list[Name] = Field(default_factory=list, description="Gases to include.")
+    redox: bool = Field(
+        default=False,
+        description="Add O2(aq) (then list it in primaries) and form redox partners, "
+        "e.g. Fe+++ from Fe++.",
+    )
+    temperature: Temperature = Field(
+        default=25.0,
+        description="degC, 0-300; setup runs at it. Not 25 drops species lacking data.",
+    )
 
 
 class SystemSpec(BaseModel):
@@ -165,14 +190,12 @@ def _check_mineral(
     """Check one mineral's three inputs, appending errors and warnings."""
     for field_name, (limits, unit, example) in _MINERAL_FIELDS.items():
         value = getattr(mineral, field_name)
+        path = f"minerals.{name}.{field_name}"
         if value is None:
-            errors.append(
-                f"{name}: {field_name} missing. {_hint(limits, unit, example)}"
-            )
+            errors.append(f"{path}: missing. {_hint(limits, unit, example)}")
         elif not limits.allows(value):
             errors.append(
-                f"{name}: {field_name} {value:g} is invalid. "
-                f"{_hint(limits, unit, example)}"
+                f"{path}: {value:g} is invalid. {_hint(limits, unit, example)}"
             )
         elif not limits.is_typical(value):
             warnings.append(
@@ -180,7 +203,7 @@ def _check_mineral(
                 f"range {limits.typical_text()}: {limits.caution}"
             )
 
-    
+
 def _unavailable_reason(
     graph: ReactionGraph,
     name: str,
@@ -224,43 +247,64 @@ def _gases_with_intermediates(
     return gases
 
 
-def _database(request: SystemRequest) -> Database:
-    """The requested database, or the packaged hanford.dat."""
-    if request.database is None:
-        return default_database()
-    return parse_pflotran_database(request.database)
+def check_primary_names(
+    db: Database, names: list[str], redox: bool, errors: list[str]
+) -> None:
+    """Rule 1 for primaries: each is a database primary, not H2O, not ignored.
 
+    Shared with search_database, so both tools reject a name the same way.
 
-def _check_names(db: Database, request: SystemRequest, errors: list[str]) -> None:
-    """Rule 1: every name exists in the database with its role and is not ignored."""
-    for name in [*request.primaries, *request.minerals, *request.gases]:
+    Args:
+        db: The database.
+        names: Requested primary names.
+        redox: The request's redox switch.
+        errors: Receives one "primaries.<name>: ..." message per bad name.
+    """
+    for name in names:
+        path = f"primaries.{name}"
         if name in db.ignored:
-            errors.append(f"{name} is not used by assembly: {db.ignored[name]}.")
-    for name in request.primaries:
-        if name in db.ignored:
-            continue
-        if name == WATER:
-            errors.append(f"{WATER} is always present; remove it from primaries.")
+            errors.append(f"{path}: not used by assembly: {db.ignored[name]}.")
+        elif name == WATER:
+            errors.append(f"{path}: {WATER} is always present; remove it.")
         elif name not in db.primaries:
             actual_kind = db.reactions[name].kind if name in db.reactions else None
             errors.append(
-                f"{name} is not a primary species of {db.path.name}"
+                f"{path}: not a primary species of {db.path.name}"
                 + (
                     f"; it is a {actual_kind}, formed automatically."
                     if actual_kind
                     else "."
                 )
             )
-        elif name == REDOX_PRIMARY and not request.redox:
+        elif name == REDOX_PRIMARY and not redox:
             # A listed O2(aq) joins the basis, so without this check redox phases
             # would form while redox is off; rule 2 then reports nothing
-            errors.append(f"{REDOX_PRIMARY} is the redox primary; set redox=true.")
-    for expected_kind, names in (("mineral", request.minerals), ("gas", request.gases)):
+            errors.append(
+                f"{path}: {REDOX_PRIMARY} is the redox primary; set redox=true."
+            )
+
+
+def _check_names(db: Database, request: SystemRequest, errors: list[str]) -> None:
+    """Rule 1: every name exists in the database with its role and is not ignored."""
+    check_primary_names(db, list(request.primaries), request.redox, errors)
+    for field_name, expected_kind, names in (
+        ("minerals", "mineral", request.minerals),
+        ("gases", "gas", request.gases),
+    ):
         for name in names:
+            path = f"{field_name}.{name}"
             if name in db.ignored:
-                continue
-            if name not in db.reactions or db.reactions[name].kind != expected_kind:
-                errors.append(f"{name} is not a {expected_kind} of {db.path.name}.")
+                errors.append(f"{path}: not used by assembly: {db.ignored[name]}.")
+            elif name not in db.reactions or db.reactions[name].kind != expected_kind:
+                errors.append(f"{path}: not a {expected_kind} of {db.path.name}.")
+
+
+def _phase_paths(request: SystemRequest) -> list[tuple[str, str]]:
+    """(field path, name) of each requested mineral and gas."""
+    return [
+        *((f"minerals.{name}", name) for name in request.minerals),
+        *((f"gases.{name}", name) for name in request.gases),
+    ]
 
 
 def _basis(
@@ -281,8 +325,8 @@ def _basis(
     if request.redox:
         requested_basis.add(REDOX_PRIMARY)
     basis = set(requested_basis)
-    for name in [*request.minerals, *request.gases]:
-        if name not in db.reactions:
+    for path, name in _phase_paths(request):
+        if name not in db.reactions or name in db.ignored:
             continue
         traced = graph.primaries_for(name, requested_basis, request.redox)
         for needed_primary in sorted(traced - requested_basis):
@@ -290,7 +334,8 @@ def _basis(
                 continue  # _check_available reports it as needing redox instead
             basis.add(needed_primary)
             errors.append(
-                f"{name} needs {needed_primary}; add it to primaries with a constraint."
+                f"{path}: needs {needed_primary}; add primaries.{needed_primary} "
+                "with a constraint."
             )
     return requested_basis, basis
 
@@ -308,62 +353,62 @@ def _check_available(
     redox off, a dropped ingredient, or no log K at the temperature.
     """
     dropped = dict(available.dropped)
-    for name, formed in [
-        *((m, available.minerals) for m in request.minerals),
-        *((g, available.gases) for g in request.gases),
-    ]:
+    formed = {*available.minerals, *available.gases}
+    for path, name in _phase_paths(request):
         if name in graph.db.reactions and name not in formed:
             reason = _unavailable_reason(
                 graph, name, requested_basis, request.redox, dropped
             )
-            errors.append(f"{name} is not available: {reason}.")
+            errors.append(f"{path}: not available: {reason}.")
 
 
 def _check_constraints(request: SystemRequest, errors: list[str]) -> None:
     """Rules 3-5: required constraints, at most one Z, and M/G partners."""
     if PROTON not in request.primaries:
-        errors.append(f"{PROTON} needs a constraint, e.g. P (pH) or T (total).")
+        errors.append(
+            f"primaries.{PROTON}: missing; it needs a constraint, e.g. P (pH) or T (total)."
+        )
     if request.redox and REDOX_PRIMARY not in request.primaries:
         errors.append(
-            f"{REDOX_PRIMARY} needs a constraint, e.g. T or G O2(g), because redox is on."
+            f"primaries.{REDOX_PRIMARY}: missing; it needs a constraint, e.g. T or "
+            "G O2(g), because redox is on."
         )
     charge = [
         name for name, c in request.primaries.items() if c.type == ConstraintType.Z
     ]
     if len(charge) > 1:
         errors.append(
-            f"At most one Z (charge balance) constraint; got {', '.join(charge)}."
+            f"primaries: at most one Z (charge balance) constraint; got {', '.join(charge)}."
         )
     for name, constraint in request.primaries.items():
         letter = constraint.type.value
+        path = f"primaries.{name}.partner"
         partner_field = _PARTNER_TYPES.get(constraint.type)
         if partner_field is None:
             if constraint.partner is not None:
-                errors.append(f"{name}: a {letter} constraint takes no partner.")
+                errors.append(f"{path}: a {letter} constraint takes no partner.")
             continue
         partners = request.minerals if partner_field == "minerals" else request.gases
         if constraint.partner is None:
             errors.append(
-                f"{name}: a {letter} constraint needs a partner from {partner_field}."
+                f"{path}: missing; a {letter} constraint needs a partner from {partner_field}."
             )
         elif constraint.partner not in partners:
             errors.append(
-                f"{name}: partner {constraint.partner} must be in {partner_field}."
+                f"{path}: {constraint.partner} must also be in {partner_field}."
             )
 
 
 def _check_minerals(
     request: SystemRequest, errors: list[str], warnings: list[str]
 ) -> None:
-    """Rule 6: kinetic mineral inputs, and their volume against setup's porosity."""
+    """Rule 6: kinetic mineral inputs.
+
+    Their total volume against the porosity is setup's check, because setup owns
+    the porosity (DESIGN.md §5, one owner per variable).
+    """
     for name, mineral in request.minerals.items():
         _check_mineral(name, mineral, errors, warnings)
-    volume_fractions = [m.volume_fraction for m in request.minerals.values()]
-    if all(value is not None for value in volume_fractions):
-        try:
-            check_solid_volume(sum(volume_fractions), SetupRequest().porosity)
-        except ValueError as error:
-            errors.append(str(error))
 
 
 def _check_values(
@@ -380,10 +425,10 @@ def _check_values(
             if warning := check_aqueous(name, limit_key, constraint.value, ph):
                 warnings.append(warning)
         except ValueError as error:
-            errors.append(str(error))
+            errors.append(f"primaries.{name}.value: {error}")
 
 
-def build_spec(request: SystemRequest) -> SystemSpec:
+def build_spec(request: SystemRequest, database_path: Path | None = None) -> SystemSpec:
     """Assemble and validate the chemical system a request describes.
 
     Every error is collected before one ValueError is raised, so a client can
@@ -391,6 +436,8 @@ def build_spec(request: SystemRequest) -> SystemSpec:
 
     Args:
         request: The validated request.
+        database_path: Any PFLOTRAN-format database, in place of the named
+            request.database; for Python callers, never exposed to clients.
 
     Returns:
         The specification, with warnings for atypical values.
@@ -401,7 +448,7 @@ def build_spec(request: SystemRequest) -> SystemSpec:
             outside its allowed range.
         OSError: The database cannot be read.
     """
-    db = _database(request)
+    db = load_database(database_path or DATABASES[request.database])
     graph = ReactionGraph(db)
     errors: list[str] = []
     warnings: list[str] = []

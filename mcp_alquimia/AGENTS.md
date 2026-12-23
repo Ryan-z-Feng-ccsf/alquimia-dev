@@ -16,10 +16,10 @@ Python modules are under `src/mcp_alquimia/`.
 | Change request validation | `requests/setup.py`, `requests/time_config.py`, `requests/coercion.py` |
 | Add a case | `cases/registry.py`; staging in `cases/catalog.py` |
 | Edit chemistry in input files | `chemistry/input_document.py`, `chemistry/pflotran.py`, `chemistry/crunchflow.py`, `chemistry/patch.py`; limits in `chemistry/value_limits.py` |
-| Assemble a system from a database | `assembly/pflotran_db.py`, `assembly/graph.py`, `assembly/spec.py`, `assembly/render_pflotran.py`; DESIGN.md §5 |
+| Assemble a system from a database | `assembly/pflotran_db.py`, `assembly/reaction_graph.py`, `assembly/assemble_spec.py`, `assembly/render_pflotran.py`; tools: `assembly/db_search.py`, `assembly/system_registry.py`; DESIGN.md §5 |
 | Change what a response contains | `response/contract.py`; per-engine output in `response/engine_output_support.py`; warnings in `response/state_validity.py` |
 | Units and rounding | `utils/units.py`, `utils/numerics.py` |
-| Session lifecycle, run artifacts | `simulation/sessions.py`, `simulation/engine_client.py` |
+| Session lifecycle, run artifacts | `simulation/sessions.py`, `simulation/engine_client.py`; atomic writes in `utils/artifacts.py` |
 | Engine process (C) | `engine_process/alquimia_engine_process.c`, `engine_process/alquimia_engine_process_helpers.c` |
 | Docs served to clients | `docs/`, `manuals/search.py`, `build_tools/build_manual_index.py` |
 | Run a case without MCP | `scripts/run_batch_chem_case.py` |

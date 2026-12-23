@@ -10,10 +10,12 @@ import threading
 from typing import Any
 import uuid
 
+from ..assembly.system_registry import SystemStore
 from ..cases.catalog import stage_case
-from ..cases.registry import get_case
+from ..cases.registry import CaseSpec, get_case
 from ..requests.setup import SetupRequest
 from ..requests.time_config import TimeConfigRequest
+from ..utils.artifacts import write_json
 from .engine_client import AlquimiaEngineProcess, EngineProcessError
 
 
@@ -27,13 +29,6 @@ _INITIALIZE_FAILURE_HINT = (
     "likely infeasible (e.g. inconsistent constraints, or values near the limits "
     "get_chemistry reports). Change the request rather than retrying it unchanged."
 )
-
-
-def write_json(path: Path, value: dict[str, Any]) -> None:
-    """Atomically replace a JSON artifact, rejecting non-finite numbers."""
-    temporary: Path = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(json.dumps(value, indent=2, allow_nan=False) + "\n")
-    temporary.replace(path)
 
 
 @dataclass
@@ -87,8 +82,21 @@ class SessionManager:
         self.run_root = Path(run_root).resolve()
         self.timeout = timeout
         self.max_sessions = max_sessions
+        # Systems from the assemble tool; setup accepts their ids as case names
+        self.systems = SystemStore(self.repository / "build/mcp_alquimia/assembled")
         self._sessions: dict[str, SimulationSession] = {}
         self._lock = threading.RLock()
+
+    def case(self, name: str, engine: str) -> CaseSpec:
+        """A benchmark case, or an assembled system by its id.
+
+        Raises:
+            ValueError: The name is neither a case nor a system id of this process,
+                or an assembled system is asked for on an engine other than PFloTran.
+        """
+        if self.systems.owns(name):
+            return self.systems.case(name, engine)
+        return get_case(name)
 
     def setup(
         self,
@@ -99,10 +107,11 @@ class SessionManager:
         """Stage a case's input, start a persistent engine process and initialize it.
 
         Args:
-            case: Identifier from list_cases.
+            case: Identifier from list_cases, or a system_id from assemble.
             engine: Engine to run, one list_cases shows for the case.
             request: Optional validated overrides of the case's setup fields.
-                Omitted fields keep the defaults shown by list_cases.
+                Omitted fields keep the defaults shown by list_cases. For an
+                assembled system, temperature is the system's and may not be set.
 
         Returns:
             session_id, case, engine, setup (the staged settings sent to the
@@ -112,7 +121,8 @@ class SessionManager:
             step is run.
 
         Raises:
-            ValueError: The case or engine is unknown, the request does not fit the
+            ValueError: The case or engine is unknown, the request sets the
+                temperature of an assembled system, the request does not fit the
                 engine's input or is outside chemistry.value_limits, or the session
                 limit is reached.
             OSError: The engine process or inputs are missing, or artifact I/O fails.
@@ -120,7 +130,12 @@ class SessionManager:
                 message ends with _INITIALIZE_FAILURE_HINT.
         """
         with self._lock:
-            spec = get_case(case)
+            spec = self.case(case, engine)
+            # TODO: temperature was owned by SetupRequest
+            # and SystemRequest, would be removed from SetupRequest,
+            # once cases was removed
+            if self.systems.owns(case):
+                request = self.systems.fit_request(case, request)
             # Get the specific .in file
             engine_input = spec.input_for(engine)
             if len(self._sessions) >= self.max_sessions:

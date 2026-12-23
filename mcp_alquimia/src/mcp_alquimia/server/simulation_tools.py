@@ -1,10 +1,14 @@
 """MCP tools that list cases, inspect chemistry and run engine sessions."""
 
-from mcp.server.mcpserver import MCPServer
+from typing import Annotated
 
+from mcp.server.mcpserver import MCPServer
+from pydantic import Field
+
+from ..assembly.db_search import SearchKind, search_database as search_closure
+from ..assembly.assemble_spec import SystemRequest
 from ..cases.catalog import get_chemistry as describe_chemistry, list_cases as describe_cases
-from ..cases.registry import get_case
-from ..requests.setup import Engine, SetupRequest
+from ..requests.setup import Engine, Name, SetupRequest, Temperature
 from ..requests.time_config import TimeConfigRequest
 from ..response.contract import shape_react, shape_setup, shape_speciation
 from ..simulation.sessions import SessionManager
@@ -25,6 +29,51 @@ def register_simulation_tools(server: MCPServer, manager: SessionManager) -> Non
         return await invoke(describe_cases)
 
     @server.tool(structured_output=False, annotations=SANDBOXED)
+    async def search_database(
+        primaries: list[Name],
+        kind: SearchKind,
+        name_contains: str | None = None,
+        temperature: Temperature = 25.0,
+        redox: bool = False,
+        limit: Annotated[int, Field(ge=1, le=200)] = 20,
+    ) -> str:
+        """Find the secondaries, minerals or gases that primary species can form in the
+        thermodynamic database (hanford.dat), to choose what to put in assemble's request.
+        Returns total (matches) and up to limit names, each with its reaction. Anything
+        listed can be assembled from the same primaries, temperature and redox.
+
+        Args:
+            primaries: Primary species names, e.g. ["Ca++", "HCO3-"]; H2O and H+ are
+                always present.
+            kind: secondaries (aqueous complexes, added automatically by assemble),
+                minerals or gases (both opt-in in assemble).
+            name_contains: Case-insensitive part of the name, e.g. "calc".
+            temperature: degC, as in assemble; species without data there are left out.
+            redox: As in assemble: add O2(aq) and form redox partners (e.g. Fe+++).
+            limit: Most names returned, 1-200.
+        """
+        return await invoke(
+            search_closure, primaries, kind, name_contains, temperature, redox, limit
+        )
+
+    @server.tool(structured_output=False, annotations=SANDBOXED)
+    async def assemble(request: SystemRequest) -> str:
+        """Build a custom PFLOTRAN chemical system from the thermodynamic database and
+        return its system_id; pass that as case to get_chemistry and setup (engine
+        PFloTran). Every secondary species the primaries form is added; minerals and gases
+        only when named. Every mineral is kinetic and needs rate_constant (mol/m^2/s),
+        volume_fraction and surface_area (m^2/m^3). Returns system_id, primaries,
+        secondaries, gases, minerals, dropped (species removed, with the reason) and
+        warnings. A bad request is rejected with every error and its field path; fix
+        them all and call again. Temperature is fixed here: setup runs at it.
+
+        Args:
+            request: The system: primaries with constraints, minerals, gases, redox and
+                temperature. Find names with search_database.
+        """
+        return await invoke(manager.systems.assemble, request)
+
+    @server.tool(structured_output=False, annotations=SANDBOXED)
     async def get_chemistry(case: str, engine: Engine) -> str:
         """Show a case's initial chemistry on one engine: aqueous constraints, minerals, rates.
         These names, values and units are what setup's request.chemistry accepts; a
@@ -35,13 +84,17 @@ def register_simulation_tools(server: MCPServer, manager: SessionManager) -> Non
         Units are engine-independent and converted to each engine's input units.
 
         Args:
-            case: Case name from list_cases.
-            engine: PFloTran or CrunchFlow, one list_cases shows for the case.
+            case: Case name from list_cases, or system_id from assemble.
+            engine: PFloTran or CrunchFlow, one list_cases shows for the case
+                (PFloTran for a system_id).
         """
-        # Use lambda to run get_case() in a worker thread
+        # Use lambda to resolve the case in a worker thread
         # preventing it from blocking the main event loop
         return await invoke(
-            lambda: describe_chemistry(manager.repository, get_case(case), engine))
+            lambda: describe_chemistry(
+                manager.repository, manager.case(case, engine), engine
+            )
+        )
 
     @server.tool(structured_output=False, annotations=SANDBOXED)
     async def setup(
@@ -64,11 +117,13 @@ def register_simulation_tools(server: MCPServer, manager: SessionManager) -> Non
         never touch the benchmark files.
 
         Args:
-            case: Case name from list_cases.
-            engine: PFloTran or CrunchFlow, one list_cases shows for the case.
+            case: Case name from list_cases, or system_id from assemble.
+            engine: PFloTran or CrunchFlow, one list_cases shows for the case
+                (PFloTran for a system_id).
             request: Optional overrides of the physical settings and, through
                 chemistry, of the initial condition. Omitted fields keep their
                 defaults; invalid or unknown fields are rejected before an engine starts.
+                For a system_id, omit temperature; assemble sets it.
         """
         return await invoke(manager.setup, case, engine, request, shape=shape_setup)
 

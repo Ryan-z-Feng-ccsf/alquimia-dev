@@ -5,7 +5,7 @@ import pytest
 from mcp_alquimia.assembly.pflotran_db import (
     DEFAULT_DATABASE,
     MISSING_LOG_K,
-    default_database,
+    load_database,
     parse_pflotran_database,
 )
 
@@ -22,7 +22,7 @@ IGNORED_REASONS = {
 
 def test_default_database_counts_every_section():
     """Kept plus ignored entries add up to the line counts of each hanford.dat section."""
-    db = default_database()
+    db = load_database()
 
     assert (len(db.primaries), "CO2(aq)*" in db.ignored) == (119, True), (
         "120 primary lines (H2O included), CO2(aq)* ignored"
@@ -40,7 +40,7 @@ def test_default_database_counts_every_section():
 
 def test_starred_and_placeholder_entries_are_ignored_with_a_reason():
     """Starred alternatives and reactions without reactants leave the database with a reason."""
-    db = default_database()
+    db = load_database()
 
     for name, reason in IGNORED_REASONS.items():
         assert db.ignored.get(name) == reason, f"reason for {name}"
@@ -52,7 +52,7 @@ def test_starred_and_placeholder_entries_are_ignored_with_a_reason():
 
 def test_no_kept_reaction_uses_an_ignored_entry():
     """Removing ignored entries changes no other reaction."""
-    db = default_database()
+    db = load_database()
 
     used = {
         reactant for reaction in db.reactions.values() for reactant in reaction.stoich
@@ -62,10 +62,10 @@ def test_no_kept_reaction_uses_an_ignored_entry():
 
 
 def test_default_database_is_parsed_once_with_an_absolute_path():
-    """default_database caches one parse of the packaged file."""
-    db = default_database()
+    """load_database caches one parse of the packaged file."""
+    db = load_database()
 
-    assert default_database() is db, "default_database should be cached"
+    assert load_database() is db, "load_database should be cached"
     assert db.path == DEFAULT_DATABASE and db.path.is_absolute(), (
         "packaged absolute path"
     )
@@ -74,7 +74,7 @@ def test_default_database_is_parsed_once_with_an_absolute_path():
 @pytest.mark.parametrize("name", ["Fe+++", "HS-", "O2(g)"])
 def test_dual_role_species_keep_both_records(name):
     """A name that is a primary and also has a reaction keeps both records."""
-    db = default_database()
+    db = load_database()
 
     assert name in db.primaries, f"{name} primary record"
     assert name in db.reactions, f"{name} reaction record"
@@ -82,7 +82,7 @@ def test_dual_role_species_keep_both_records(name):
 
 def test_reactions_are_read_with_their_fields():
     """Secondary, gas and mineral lines keep coefficients, log K and properties."""
-    db = default_database()
+    db = load_database()
     fe3 = db.reactions["Fe+++"]
     calcite = db.reactions["Calcite"]
 
@@ -100,7 +100,7 @@ def test_reactions_are_read_with_their_fields():
 
 def test_missing_log_k_is_kept_as_read():
     """CaOH+ has data only at 25 degC; the other points stay 500."""
-    log_k = default_database().reactions["CaOH+"].log_k
+    log_k = load_database().reactions["CaOH+"].log_k
 
     assert log_k[1] == 12.85, "25 degC log K"
     assert [value for i, value in enumerate(log_k) if i != 1] == [MISSING_LOG_K] * 7, (

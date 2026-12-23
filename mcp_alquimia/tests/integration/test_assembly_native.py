@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from mcp_alquimia.assembly.render_pflotran import CONDITION_NAME, render_pflotran
-from mcp_alquimia.assembly.spec import SystemRequest, build_spec
+from mcp_alquimia.assembly.assemble_spec import SystemRequest, build_spec
 from mcp_alquimia.cases.registry import PFLOTRAN
 from mcp_alquimia.requests.setup import SetupRequest
 

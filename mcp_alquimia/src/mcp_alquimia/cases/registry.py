@@ -22,7 +22,8 @@ class EngineInput:
 
     Attributes:
         engine: Canonical engine name, a value of ENGINES.
-        input_file: Input path relative to benchmarks/batch_chem.
+        input_file: Input path relative to benchmarks/batch_chem; absolute for an
+            assembled system (assembly.system_registry).
         conditions: Initial conditions the input defines; the first is the default.
     """
 

@@ -2,15 +2,15 @@
 
 import pytest
 
+from mcp_alquimia.assembly.assemble_spec import build_spec
 from mcp_alquimia.assembly.pflotran_db import DEFAULT_DATABASE
 from mcp_alquimia.assembly.render_pflotran import CONDITION_NAME, render_pflotran
-from mcp_alquimia.assembly.spec import SystemRequest, build_spec
 from mcp_alquimia.cases.catalog import absolute_input_path
 from mcp_alquimia.cases.registry import PFLOTRAN, get_case
 from mcp_alquimia.chemistry.input_document import InputDocument
 from mcp_alquimia.chemistry.pflotran import read_pflotran
 
-from shared_test_data import CALCITE_SHORT, CALCITE_SHORT_ASSEMBLY
+from shared_test_data import CALCITE_SHORT, calcite_short_request
 
 SPECIES_BLOCKS = ("PRIMARY_SPECIES", "SECONDARY_SPECIES", "MINERALS")
 
@@ -26,10 +26,9 @@ def original(repository_root):
 
 def assembled(**changes) -> InputDocument:
     """The rendered calcite-short assembly request, with top-level fields replaced."""
-    spec = build_spec(
-        SystemRequest.model_validate({**CALCITE_SHORT_ASSEMBLY, **changes})
+    return InputDocument(
+        render_pflotran(build_spec(calcite_short_request(**changes))), PFLOTRAN
     )
-    return InputDocument(render_pflotran(spec), PFLOTRAN)
 
 
 def species(document: InputDocument, block: str) -> set[str]:
@@ -89,16 +88,11 @@ def test_database_is_the_packaged_file_by_absolute_path():
 
 def test_nonisothermal_card_follows_temperature():
     """NONISOTHERMAL is written only off 25 degC."""
-    assert "NONISOTHERMAL" not in render_pflotran(
-        build_spec(SystemRequest.model_validate(CALCITE_SHORT_ASSEMBLY))
-    ), "isothermal at 25"
-    assert render_pflotran(
-        build_spec(
-            SystemRequest.model_validate(
-                {**CALCITE_SHORT_ASSEMBLY, "temperature": 60.0}
-            )
-        )
-    ).startswith("NONISOTHERMAL\n"), "nonisothermal at 60 degC"
+    isothermal = render_pflotran(build_spec(calcite_short_request()))
+    warm = render_pflotran(build_spec(calcite_short_request(temperature=60.0)))
+
+    assert "NONISOTHERMAL" not in isothermal, "isothermal at 25"
+    assert warm.startswith("NONISOTHERMAL\n"), "nonisothermal at 60 degC"
 
 
 def test_partner_constraints_and_gases_are_written():

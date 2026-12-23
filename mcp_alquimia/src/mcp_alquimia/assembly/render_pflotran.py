@@ -6,7 +6,7 @@ names the full database by absolute path; PFLOTRAN loads only the species the
 input lists.
 """
 
-from .spec import ConstraintType, SystemSpec
+from .assemble_spec import ConstraintType, SystemSpec
 
 # Name of the single constraint written, read back by chemistry.pflotran.read_pflotran.
 CONDITION_NAME = "initial"
